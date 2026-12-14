@@ -22,14 +22,16 @@ layout/ where each pile and card lies on a table of a given size, and what
         is under the pointer
 motion/ how cards glide and turn from one layout to the next, and a won
         table fanned out
-bin/    the program: its window, the cards and skins it draws, and Looks…,
-        where a skin is chosen
-cards/  Fomin's faces, CC0, fetched by scripts/cards.sh
+bin/    the program: its window, the decks and skins it draws, and Looks…,
+        where they are chosen
+decks/  each deck's faces, CC0: english/ Fomin's, fetched by scripts/cards.sh;
+        four-colours/, jumbo/ and pixel/, Heratexx's, Snabisch's and
+        Kenney's, made by scripts/decks.sh
 skins/  each skin's table and card back, made by scripts/skins.sh from Poly
         Haven's textures, CC0, and art/back.svg
 art/    what the scripts draw from
 sounds/ Kenney's card sounds, CC0, fetched by scripts/sounds.sh
-scripts/ what fetches and makes cards/, skins/ and sounds/, on the Mac
+scripts/ what fetches and makes decks/, skins/ and sounds/, on the Mac
 test/   tests
 ```
 
@@ -47,5 +49,5 @@ test/   tests
 - Solitaire is a native game of Games': it shows nowhere else.
 - A sound is a system sound event, "Solitaire: …", so a person changes or
   silences it in Sounds; Game ▸ Sounds silences them all.
-- Art is CC0 alone, and credited in About: the faces Fomin's, the tables Poly
-  Haven's, the sounds Kenney's, the backs our own.
+- Art is CC0 alone, and credited in About: the faces Fomin's, Heratexx's,
+  Snabisch's and Kenney's, the tables Poly Haven's, the sounds Kenney's, the backs our own.

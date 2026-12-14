@@ -45,6 +45,15 @@ let piles_in_rows () =
     "a card's shape" 1.5
     (l.card_height /. l.card_width)
 
+let a_deck's_shape () =
+  let l =
+    Layout.make ~aspect:1.4
+      (Table.arrange klondike [])
+      ~width:800. ~height:600. ~gap:10.
+  in
+  Alcotest.(check (float 1.))
+    "as high as told" (l.card_width *. 1.4) l.card_height
+
 let uppermost_card () =
   let t =
     Table.arrange klondike [ (Tableau 0, [ down "2C"; up "9D"; up "8S" ]) ]
@@ -139,6 +148,7 @@ let () =
       ( "klondike",
         [
           Alcotest.test_case "piles in rows" `Quick piles_in_rows;
+          Alcotest.test_case "a deck's shape" `Quick a_deck's_shape;
           Alcotest.test_case "the uppermost card" `Quick uppermost_card;
           Alcotest.test_case "a card below, by its corner" `Quick
             a_card_below_by_its_corner;

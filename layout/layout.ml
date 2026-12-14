@@ -13,7 +13,7 @@ type t = {
   cards : card list;
 }
 
-(* Fomin's cards are two wide to three high. *)
+(* Fomin's cards, and most, are two wide to three high. *)
 let aspect = 1.5
 
 (* How far a column's cards show below the next, as parts of a card's height:
@@ -36,7 +36,7 @@ let offset r ~x ~y =
 let contains r (p : point) =
   p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
 
-let make ?lifted table ~width ~height ~gap =
+let make ?lifted ?(aspect = aspect) table ~width ~height ~gap =
   let rules = Table.rules table in
   let foundations = rules.foundations.count in
   let columns = Int.max (List.length rules.tableau.columns) (foundations + 3) in

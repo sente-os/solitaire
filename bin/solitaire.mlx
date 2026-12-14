@@ -72,6 +72,8 @@ let solitaire ~clock () =
   let sounds_on, keep_sounds = Setting.flag "Sounds" ~default:true in
   let skin_name, keep_skin = Setting.text "Skin" ~default:"Baize" in
   let skin () = Skin.named ~folder:Art.skins (R.get skin_name) in
+  let deck_name, keep_deck = Setting.text "Cards" ~default:"English" in
+  let deck () = Deck.named ~folder:Art.decks (R.get deck_name) in
   let looks_shown, set_looks_shown = R.create_signal false in
   let sound name file =
     Sound.event ("Solitaire: " ^ name)
@@ -145,31 +147,39 @@ let solitaire ~clock () =
       ]
     else []
   in
-  let deal_in table =
-    animate
-      [
-        step ~seconds:2.4 ~stagger:0.03 ~from_stock:true ~dealt:true
-          ~sound:dealt
-          (Laid (Table.arrange (rules ()) []))
-          (Laid table);
-      ]
+  (* Each card no card left needs, going up one at a time from [table]: the
+     steps, and the table they end at. *)
+  let going_up table =
+    let drops = Table.safe_drops table in
+    let steps, last =
+      List.fold_left
+        (fun (steps, before) after ->
+          ( step ~seconds:0.16 ~sound:up (Laid before) (Laid after) :: steps,
+            after ))
+        ([], table) drops
+    in
+    (List.rev steps, last)
   in
+  (* A deal comes in from the stock, and what it turned up that no card needs
+     goes up after it. *)
   let deal number =
     let table = Table.deal (rules ()) number in
+    let ups, last = going_up table in
     R.batch (fun () ->
         R.set set_number number;
-        R.set set_history { past = []; now = table; next = [] };
+        R.set set_history { past = []; now = last; next = [] };
         R.set set_drag None);
-    deal_in table
+    animate
+      (step ~seconds:2.4 ~stagger:0.03 ~from_stock:true ~dealt:true ~sound:dealt
+         (Laid (Table.arrange (rules ()) []))
+         (Laid table)
+      :: ups)
   in
   let play ?(held = []) move =
     let h = R.get history in
     match Table.play h.now move with
     | Ok table ->
-        let drops = Table.safe_drops table in
-        let last =
-          match List.rev drops with last :: _ -> last | [] -> table
-        in
+        let ups, last = going_up table in
         R.set set_history { past = h.now :: h.past; now = last; next = [] };
         let sound =
           match move with
@@ -177,16 +187,8 @@ let solitaire ~clock () =
           | Move { onto = Foundation _; _ } -> up
           | Move { onto = Stock | Waste | Tableau _; _ } -> placed
         in
-        let ups, _ =
-          List.fold_left
-            (fun (steps, before) after ->
-              ( step ~seconds:0.16 ~sound:up (Laid before) (Laid after) :: steps,
-                after ))
-            ([], table) drops
-        in
         animate
-          ((step ~held ~sound (Laid h.now) (Laid table) :: List.rev ups)
-          @ finale last)
+          ((step ~held ~sound (Laid h.now) (Laid table) :: ups) @ finale last)
     | Error _ ->
         (* Cards let go where they cannot lie go back. *)
         if not (List.is_empty held) then
@@ -213,7 +215,8 @@ let solitaire ~clock () =
   in
   let layout ?lifted () =
     let width, height, gap = !size in
-    Layout.make ?lifted (R.get history).now ~width ~height ~gap
+    Layout.make ?lifted ~aspect:(deck ()).aspect (R.get history).now ~width
+      ~height ~gap
   in
   (* Where the dragged cards are: where they lay, moved as the pointer is. *)
   let dragged (d : drag) =
@@ -303,12 +306,14 @@ let solitaire ~clock () =
       let gap = Float.round (em *. 0.8) in
       size := (width, height, gap);
       let skin = skin () in
+      let deck = deck () in
+      let aspect = deck.aspect in
       let message = Float.round (em *. 4.) in
       let lay ?lifted = function
-        | Laid t -> Layout.make ?lifted t ~width ~height ~gap
+        | Laid t -> Layout.make ?lifted ~aspect t ~width ~height ~gap
         | Fanned t ->
             Motion.fanned
-              (Layout.make t ~width ~height ~gap)
+              (Layout.make ~aspect t ~width ~height ~gap)
               ~width ~height:(height -. message) ~gap
       in
       let lifted = Option.map (fun (d : drag) -> (d.from, d.cards)) drag in
@@ -357,14 +362,14 @@ let solitaire ~clock () =
       in
       let card (c : Motion.card) =
         let frame = Art.rect c.rect in
-        if c.turned >= 1. then Art.card ~size:s ~skin c.placed frame
+        if c.turned >= 1. then Art.card ~size:s ~skin ~deck c.placed frame
         else
           (* Turning, it is as wide as it shows, about its middle. *)
           let middle = (frame.left +. frame.right) /. 2.
           and half = (frame.right -. frame.left) *. c.turned /. 2. in
           if half < 0.5 then []
           else
-            Art.card ~size:s ~skin c.placed
+            Art.card ~size:s ~skin ~deck c.placed
               {
                 frame with
                 left = Float.round (middle -. half);
@@ -376,7 +381,7 @@ let solitaire ~clock () =
         | Some d ->
             List.concat_map
               (fun (c : Layout.card) ->
-                Art.card ~size:s ~skin c.placed (Art.rect c.rect))
+                Art.card ~size:s ~skin ~deck c.placed (Art.rect c.rect))
               (dragged d)
         | None -> []
       in
@@ -427,8 +432,8 @@ let solitaire ~clock () =
       <Menu.Separator />
       <Menu.Item
         on_click=(fun () ->
-          R.set set_looks_shown true;
-          Window.to_front looks_shown)>
+                     R.set set_looks_shown true;
+                     Window.to_front looks_shown)>
         "Looks\u{2026}"
       </Menu.Item>
     </Menu>
@@ -449,15 +454,18 @@ let solitaire ~clock () =
       </Menu.Item>
     </Menu>
   in
-  let wear name =
-    match keep_skin name with
+  let keep keep name =
+    match keep name with
     | Ok () -> ()
     | Error e -> prerr_endline (Setting.error_to_string e)
   in
-  deal_in (R.get history).now;
+  deal (R.get number);
   Window.while_ looks_shown (fun () ->
-      Looks.window ~worn:skin_name ~wear ~on_close:(fun () ->
-          R.set set_looks_shown false));
+      Looks.window ~skin ~deck
+        ~wear:(function
+          | Looks.Skin name -> keep keep_skin name
+          | Deck name -> keep keep_deck name)
+        ~on_close:(fun () -> R.set set_looks_shown false));
   <Window
     title=("Klondike, deal " ^ Int.to_string (R.get number :> int))
     size=(64., 46.)
@@ -477,8 +485,10 @@ let () =
         name = "Solitaire";
         version = "0.1.0";
         description =
-          "Solitaire games. The cards are Dmitry Fomin's English pattern, the \
-           tables Poly Haven's textures and the sounds Kenney's, all CC0.";
+          "Solitaire games. The cards are Dmitry Fomin's English pattern, \
+           Heratexx's four-colour deck, Snabisch's jumbo-index deck and \
+           Kenney's pixel deck; the tables are Poly Haven's textures and the \
+           sounds Kenney's; all CC0.";
         maker = "Sente";
         since = 2026;
       }

@@ -20,6 +20,7 @@ type t = {
 
 val make :
   ?lifted:Game.Pile.t * int ->
+  ?aspect:float ->
   Game.Table.t ->
   width:float ->
   height:float ->
@@ -28,7 +29,8 @@ val make :
 (** The table in a window of that size, piles [gap] apart: the stock, the waste
     and the foundations in a row above the tableau, the waste fanned when the
     stock draws more than one, and a column closed up to fit the window's
-    height. [lifted] leaves out that pile's top cards, as they are dragged. *)
+    height. [lifted] leaves out that pile's top cards, as they are dragged. A
+    card is [aspect] times as high as it is wide, {!aspect} unless given. *)
 
 val card_at : t -> point -> card option
 (** The card drawn uppermost at that point. *)
@@ -44,4 +46,5 @@ val offset : rect -> x:float -> y:float -> rect
 val contains : rect -> point -> bool
 
 val aspect : float
-(** A card's height to its width. *)
+(** A card's height to its width, unless told otherwise: two wide to three high.
+*)

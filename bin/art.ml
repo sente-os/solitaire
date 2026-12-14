@@ -1,11 +1,11 @@
-(* What a table and its cards are drawn with: the faces, the skins, and
+(* What a table and its cards are drawn with: the decks, the skins, and
    the shapes drawn where there is no picture. *)
 
 open Guitype
 module Card = Game.Card
 module Table = Game.Table
 
-(* The faces and skins are beside the program in its package, and at the
+(* The decks, skins and sounds are beside the program in its package, and at the
    repository's root beside _build/default/bin/solitaire.exe in a build. *)
 let folder name =
   let program =
@@ -21,12 +21,9 @@ let folder name =
       (Filename.dirname (Filename.dirname (Filename.dirname here)))
       name
 
-let faces = folder "cards"
+let decks = folder "decks"
 let skins = folder "skins"
 let sounds = folder "sounds"
-
-let face_file (card : Card.t) =
-  Filename.concat faces (Card.to_string card ^ ".png")
 
 let rect (r : Layout.rect) : Drawing.rect =
   { left = r.left; top = r.top; right = r.right; bottom = r.bottom }
@@ -75,8 +72,8 @@ let whole (picture : Drawing.picture) frame =
          { left = 0.; top = 0.; right = picture.width; bottom = picture.height },
          frame ))
 
-let card ~(size : Drawing.size) ~(skin : Skin.t) (placed : Table.placed)
-    (frame : Drawing.rect) : _ Drawing.t list =
+let card ~(size : Drawing.size) ~(skin : Skin.t) ~(deck : Deck.t)
+    (placed : Table.placed) (frame : Drawing.rect) : _ Drawing.t list =
   let height = frame.bottom -. frame.top in
   let shape = Drawing.rounded ~radius:(radius frame) frame in
   let picture file = Option.bind file (size.read ~height) in
@@ -96,7 +93,7 @@ let card ~(size : Drawing.size) ~(skin : Skin.t) (placed : Table.placed)
             edge frame;
           ])
   | Up -> (
-      match picture (Some (face_file placed.card)) with
+      match picture (Some (Deck.face deck placed.card)) with
       | Some face -> [ whole face frame ]
       | None ->
           let colour : Drawing.color =

@@ -14,7 +14,9 @@ Every deal has a number, and the same number is always the same deal.
 A card is dragged, or double-clicked to where it goes, and what no card left
 needs goes up to the foundations by itself. Every move can be undone. Cards glide where they go and turn over on the
 way, each kind of move has its sound, and a won game fans its cards out. The
-table and the cards' backs are a skin, chosen in Game ▸ Looks….
+table and the cards' backs are a skin, and the faces a deck, both chosen in
+Game ▸ Looks….
 
-The cards are Dmitry Fomin's English pattern, the tables Poly Haven's
-textures and the sounds Kenney's, all CC0.
+The cards are Dmitry Fomin's English pattern, Heratexx's four-colour deck,
+Snabisch's jumbo-index deck and Kenney's pixel deck; the tables are Poly
+Haven's textures and the sounds Kenney's; all CC0.
