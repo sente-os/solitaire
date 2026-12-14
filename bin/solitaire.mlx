@@ -1,6 +1,7 @@
 (* Solitaire: Klondike on a table that fills the window. A card is dragged,
    or double-clicked to where it goes; what no card left needs goes up to
-   the foundations by itself. Every move can be undone. *)
+   the foundations by itself. Every move can be undone. Cards glide where
+   they go and turn over on the way, and each kind of move has its sound. *)
 
 open Guitype
 module R = Reactive
@@ -24,11 +25,41 @@ type drag = {
   at : Layout.point;
 }
 
-let solitaire () =
+(* What the table shows: its cards where they lie, or, won, fanned out. *)
+type scene = Laid of Table.t | Fanned of Table.t
+
+(* One motion of the table's, from a scene to the next: how long it takes,
+   how far apart its cards start, the cards held as it starts, whether the
+   cards it gains come from the stock, and the sound it begins with. *)
+type step = {
+  before : scene;
+  after : scene;
+  seconds : float;
+  stagger : float;
+  held : Layout.card list;
+  from_stock : bool;
+  sound : Sound.t option;
+}
+
+type running = { step : step; started : Mtime.t; rest : step list }
+
+let frame = Mtime.Span.(16 * ms)
+
+let solitaire ~clock () =
   let draw_three, keep_draw_three = Setting.flag "Draw three" ~default:false in
+  let sounds_on, keep_sounds = Setting.flag "Sounds" ~default:true in
   let skin_name, keep_skin = Setting.text "Skin" ~default:"Baize" in
   let skin () = Skin.named ~folder:Art.skins (R.get skin_name) in
   let looks_shown, set_looks_shown = R.create_signal false in
+  let sound name file =
+    Sound.event ("Solitaire: " ^ name)
+      ~file:(Filename.concat Art.sounds (file ^ ".ogg"))
+  in
+  let placed = sound "card placed" "placed"
+  and drawn = sound "card drawn" "drawn"
+  and dealt = sound "cards dealt" "dealt"
+  and up = sound "card to a foundation" "up"
+  and won = sound "game won" "won" in
   let rules () = Klondike.rules (if R.get draw_three then Three else One) in
   let random = Random.State.make_self_init () in
   let new_number () =
@@ -43,33 +74,118 @@ let solitaire () =
   in
   let drag, set_drag = R.create_signal None in
   let size = ref (0., 0., 0.) in
+  (* The motion playing, and how far into it the last frame was. *)
+  let motion, set_motion = R.create_signal None in
+  let elapsed, set_elapsed = R.create_signal 0. in
+  let ticking = ref false in
+  let begin_step step rest =
+    if R.get sounds_on then Option.iter Sound.play step.sound;
+    R.batch (fun () ->
+        R.set set_elapsed 0.;
+        R.set set_motion
+          (Some { step; started = Eio.Time.Mono.now clock; rest }))
+  in
+  let rec tick () =
+    Eio.Time.Mono.sleep_span clock frame;
+    match R.get motion with
+    | None -> ticking := false
+    | Some r ->
+        let seconds =
+          Mtime.Span.to_float_ns
+            (Mtime.span r.started (Eio.Time.Mono.now clock))
+          /. 1e9
+        in
+        (if seconds < r.step.seconds then R.set set_elapsed seconds
+         else
+           match r.rest with
+           | next :: rest -> begin_step next rest
+           | [] -> R.set set_motion None);
+        tick ()
+  in
+  let animate = function
+    | [] -> R.set set_motion None
+    | step :: rest ->
+        begin_step step rest;
+        if not !ticking then (
+          ticking := true;
+          App.fork tick)
+  in
+  let still () = R.set set_motion None in
+  let step ?(seconds = 0.2) ?(stagger = 0.) ?(held = []) ?(from_stock = false)
+      ?sound before after =
+    { before; after; seconds; stagger; held; from_stock; sound }
+  in
+  (* A won table, once its last card is up, fans out. *)
+  let finale table =
+    if Table.won table then
+      [
+        step ~seconds:1.6 ~stagger:0.012 ~sound:won (Laid table) (Fanned table);
+      ]
+    else []
+  in
+  let deal_in table =
+    animate
+      [
+        step ~seconds:1.2 ~stagger:0.03 ~from_stock:true ~sound:dealt
+          (Laid (Table.arrange (rules ()) []))
+          (Laid table);
+      ]
+  in
   let deal number =
+    let table = Table.deal (rules ()) number in
     R.batch (fun () ->
         R.set set_number number;
-        R.set set_history
-          { past = []; now = Table.deal (rules ()) number; next = [] };
-        R.set set_drag None)
+        R.set set_history { past = []; now = table; next = [] };
+        R.set set_drag None);
+    deal_in table
   in
-  let play move =
+  let play ?(held = []) move =
     let h = R.get history in
     match Table.play h.now move with
     | Ok table ->
-        R.set set_history
-          { past = h.now :: h.past; now = Table.drop_safely table; next = [] }
-    | Error _ -> ()
+        let drops = Table.safe_drops table in
+        let last =
+          match List.rev drops with last :: _ -> last | [] -> table
+        in
+        R.set set_history { past = h.now :: h.past; now = last; next = [] };
+        let sound =
+          match move with
+          | Draw -> drawn
+          | Move { onto = Foundation _; _ } -> up
+          | Move { onto = Stock | Waste | Tableau _; _ } -> placed
+        in
+        let ups, _ =
+          List.fold_left
+            (fun (steps, before) after ->
+              ( step ~seconds:0.16 ~sound:up (Laid before) (Laid after) :: steps,
+                after ))
+            ([], table) drops
+        in
+        animate
+          ((step ~held ~sound (Laid h.now) (Laid table) :: List.rev ups)
+          @ finale last)
+    | Error _ ->
+        (* Cards let go where they cannot lie go back. *)
+        if not (List.is_empty held) then
+          animate [ step ~seconds:0.16 ~held (Laid h.now) (Laid h.now) ]
+  in
+  let go_to before after =
+    animate [ step ~seconds:0.14 (Laid before) (Laid after) ]
   in
   let undo () =
     let h = R.get history in
     match h.past with
     | before :: past ->
-        R.set set_history { past; now = before; next = h.now :: h.next }
+        R.set set_history { past; now = before; next = h.now :: h.next };
+        go_to h.now before
     | [] -> ()
   in
   let redo () =
     let h = R.get history in
     match h.next with
     | after :: next ->
-        R.set set_history { past = h.now :: h.past; now = after; next }
+        R.set set_history { past = h.now :: h.past; now = after; next };
+        go_to h.now after
     | [] -> ()
   in
   let layout ?lifted () =
@@ -82,114 +198,175 @@ let solitaire () =
       (fun (c : Layout.card) ->
         if Pile.equal c.pile d.from && c.above < d.cards then
           Some
-            ( c.placed,
-              Layout.offset c.rect ~x:(d.at.x -. d.start.x)
-                ~y:(d.at.y -. d.start.y) )
+            {
+              c with
+              rect =
+                Layout.offset c.rect ~x:(d.at.x -. d.start.x)
+                  ~y:(d.at.y -. d.start.y);
+            }
         else None)
       (layout ()).cards
   in
   let on_pointer (what : Canvas.pointer) (point : Drawing.point) =
     let at = { Layout.x = point.x; y = point.y } in
-    match what with
-    | Pressed -> (
-        let here = layout () in
-        match Layout.card_at here at with
-        | Some { pile = Stock; _ } -> play Draw
-        | Some
-            {
-              pile = (Waste | Foundation _) as from;
-              above = 0;
-              placed = { face = Up; _ };
-              _;
-            } ->
-            R.set set_drag (Some { from; cards = 1; start = at; at })
-        | Some { pile = Tableau _ as from; above; placed = { face = Up; _ }; _ }
-          ->
-            R.set set_drag (Some { from; cards = above + 1; start = at; at })
-        | Some _ -> ()
-        | None -> (
-            match Layout.pile_at here at with
-            | Some Stock -> play Draw
-            | Some (Waste | Foundation _ | Tableau _) | None -> ()))
-    | Double_pressed -> (
-        match Layout.card_at (layout ()) at with
-        | Some { pile = from; above; placed = { face = Up; _ }; _ } -> (
-            R.set set_drag None;
-            let cards = above + 1 in
-            match Table.destination (R.get history).now ~from ~cards with
-            | Some onto -> play (Move { from; cards; onto })
-            | None -> ())
-        | Some _ | None -> ())
-    | Dragged ->
-        Option.iter (fun d -> R.set set_drag (Some { d with at })) (R.get drag)
-    | Released ->
-        Option.iter
-          (fun (d : drag) ->
-            R.set set_drag None;
-            match dragged d with
-            | (_, bottom) :: _
-              when not
-                     (Float.equal d.at.x d.start.x
-                     && Float.equal d.at.y d.start.y) -> (
-                let lifted = layout ~lifted:(d.from, d.cards) () in
-                match Layout.target lifted bottom with
-                | Some onto when not (Pile.equal onto d.from) ->
-                    play (Move { from = d.from; cards = d.cards; onto })
-                | Some _ | None -> ())
-            | _ -> ())
-          (R.get drag)
-    | Secondary_pressed | Scrolled _ -> ()
+    (* A press ends what is moving, so the table is as it is. *)
+    (match what with
+    | Pressed | Double_pressed -> still ()
+    | Secondary_pressed | Dragged | Released | Scrolled _ -> ());
+    if not (Table.won (R.get history).now) then
+      match what with
+      | Pressed -> (
+          let here = layout () in
+          match Layout.card_at here at with
+          | Some { pile = Stock; _ } -> play Draw
+          | Some
+              {
+                pile = (Waste | Foundation _) as from;
+                above = 0;
+                placed = { face = Up; _ };
+                _;
+              } ->
+              R.set set_drag (Some { from; cards = 1; start = at; at })
+          | Some
+              { pile = Tableau _ as from; above; placed = { face = Up; _ }; _ }
+            ->
+              R.set set_drag (Some { from; cards = above + 1; start = at; at })
+          | Some _ -> ()
+          | None -> (
+              match Layout.pile_at here at with
+              | Some Stock -> play Draw
+              | Some (Waste | Foundation _ | Tableau _) | None -> ()))
+      | Double_pressed -> (
+          match Layout.card_at (layout ()) at with
+          | Some { pile = from; above; placed = { face = Up; _ }; _ } -> (
+              R.set set_drag None;
+              let cards = above + 1 in
+              match Table.destination (R.get history).now ~from ~cards with
+              | Some onto -> play (Move { from; cards; onto })
+              | None -> ())
+          | Some _ | None -> ())
+      | Dragged ->
+          Option.iter
+            (fun d -> R.set set_drag (Some { d with at }))
+            (R.get drag)
+      | Released ->
+          Option.iter
+            (fun (d : drag) ->
+              let held = dragged d in
+              R.set set_drag None;
+              match held with
+              | bottom :: _
+                when not
+                       (Float.equal d.at.x d.start.x
+                       && Float.equal d.at.y d.start.y) -> (
+                  let lifted = layout ~lifted:(d.from, d.cards) () in
+                  match Layout.target lifted bottom.rect with
+                  | Some onto when not (Pile.equal onto d.from) ->
+                      play ~held (Move { from = d.from; cards = d.cards; onto })
+                  | Some _ | None ->
+                      let h = R.get history in
+                      animate
+                        [ step ~seconds:0.16 ~held (Laid h.now) (Laid h.now) ])
+              | _ -> ())
+            (R.get drag)
+      | Secondary_pressed | Scrolled _ -> ()
   in
   let draw () =
     let table = (R.get history).now in
     let drag = R.get drag in
+    let motion = R.get motion in
+    let elapsed = R.get elapsed in
     fun ({ width; height; em; _ } as s : Drawing.size) : unit Drawing.t list ->
       let gap = Float.round (em *. 0.8) in
       size := (width, height, gap);
-      let lifted = Option.map (fun (d : drag) -> (d.from, d.cards)) drag in
-      let here = Layout.make ?lifted table ~width ~height ~gap in
       let skin = skin () in
+      let message = Float.round (em *. 4.) in
+      let lay ?lifted = function
+        | Laid t -> Layout.make ?lifted t ~width ~height ~gap
+        | Fanned t ->
+            Motion.fanned
+              (Layout.make t ~width ~height ~gap)
+              ~width ~height:(height -. message) ~gap
+      in
+      let lifted = Option.map (fun (d : drag) -> (d.from, d.cards)) drag in
+      let resting = if Table.won table then Fanned table else Laid table in
+      let scene, (cards : Motion.card list) =
+        match motion with
+        | Some { step; _ } ->
+            let before = lay step.before and after = lay ?lifted step.after in
+            let from =
+              if step.from_stock then List.assoc_opt Pile.Stock after.piles
+              else None
+            in
+            let m =
+              Motion.between ~held:step.held ?from ~stagger:step.stagger before
+                after
+            in
+            (step.after, Motion.at m (Float.min 1. (elapsed /. step.seconds)))
+        | None ->
+            ( resting,
+              List.map
+                (fun (c : Layout.card) ->
+                  { Motion.placed = c.placed; rect = c.rect; turned = 1. })
+                (lay ?lifted resting).cards )
+      in
       let felt =
         Art.table ~size:s ~skin
           { left = 0.; top = 0.; right = width; bottom = height }
       in
       let places =
-        List.map
-          (fun (_, r) ->
-            let frame = Art.rect r in
-            Drawing.stroke
-              (Faded (Document, 0.35))
-              ~width:1.
-              (Drawing.rounded ~radius:(Art.radius frame) (Art.inset frame 0.5)))
-          here.piles
+        match scene with
+        | Fanned _ -> []
+        | Laid _ ->
+            List.map
+              (fun (_, r) ->
+                let frame = Art.rect r in
+                Drawing.stroke
+                  (Faded (Document, 0.35))
+                  ~width:1.
+                  (Drawing.rounded ~radius:(Art.radius frame)
+                     (Art.inset frame 0.5)))
+              (lay scene).piles
       in
-      let cards =
-        List.concat_map
-          (fun (c : Layout.card) ->
-            Art.card ~size:s ~skin c.placed (Art.rect c.rect))
-          here.cards
+      let card (c : Motion.card) =
+        let frame = Art.rect c.rect in
+        if c.turned >= 1. then Art.card ~size:s ~skin c.placed frame
+        else
+          (* Turning, it is as wide as it shows, about its middle. *)
+          let middle = (frame.left +. frame.right) /. 2.
+          and half = (frame.right -. frame.left) *. c.turned /. 2. in
+          if half < 0.5 then []
+          else
+            Art.card ~size:s ~skin c.placed
+              {
+                frame with
+                left = Float.round (middle -. half);
+                right = Float.round (middle +. half);
+              }
       in
       let in_hand =
         match drag with
         | Some d ->
             List.concat_map
-              (fun (placed, r) -> Art.card ~size:s ~skin placed (Art.rect r))
+              (fun (c : Layout.card) ->
+                Art.card ~size:s ~skin c.placed (Art.rect c.rect))
               (dragged d)
         | None -> []
       in
       let won =
-        if Table.won table then
-          [
-            Drawing.text ~align:Center ~bold:true Document ~size:(em *. 2.)
-              { x = width /. 2.; y = height /. 2. }
-              "Won";
-            Drawing.text ~align:Center Document ~size:em
-              { x = width /. 2.; y = (height /. 2.) +. (em *. 2.) }
-              "Alt+N deals another";
-          ]
-        else []
+        match (motion, resting) with
+        | None, Fanned _ ->
+            [
+              Drawing.text ~align:Center ~bold:true Document ~size:(em *. 1.6)
+                { x = width /. 2.; y = height -. (em *. 2.2) }
+                "Won";
+              Drawing.text ~align:Center Document ~size:em
+                { x = width /. 2.; y = height -. (em *. 0.8) }
+                "Alt+N deals another";
+            ]
+        | Some _, _ | None, Laid _ -> []
       in
-      felt @ places @ cards @ in_hand @ won
+      felt @ places @ List.concat_map card cards @ in_hand @ won
   in
   let set_draw_three on =
     (match keep_draw_three on with
@@ -211,6 +388,14 @@ let solitaire () =
         checked=(R.get draw_three)
         on_click=(fun () -> set_draw_three (not (R.get draw_three)))>
         "Draw three"
+      </Menu.Item>
+      <Menu.Item
+        checked=(R.get sounds_on)
+        on_click=(fun () ->
+                     match keep_sounds (not (R.get sounds_on)) with
+                     | Ok () -> ()
+                     | Error e -> prerr_endline (Setting.error_to_string e))>
+        "Sounds"
       </Menu.Item>
       <Menu.Separator />
       <Menu.Item on_click=(fun () -> R.set set_looks_shown true)>
@@ -239,6 +424,7 @@ let solitaire () =
     | Ok () -> ()
     | Error e -> prerr_endline (Setting.error_to_string e)
   in
+  deal_in (R.get history).now;
   Window.while_ looks_shown (fun () ->
       Looks.window ~worn:skin_name ~wear ~on_close:(fun () ->
           R.set set_looks_shown false));
@@ -253,16 +439,17 @@ let solitaire () =
   </Window>
 
 let () =
-  Eio_main.run @@ fun _env ->
+  Log.setup ();
+  Eio_main.run @@ fun env ->
   App.main ~id:signature
     ~about:
       {
         name = "Solitaire";
         version = "0.1.0";
         description =
-          "Solitaire games. The cards are Dmitry Fomin's English pattern, and \
-           the tables Poly Haven's textures, both CC0.";
+          "Solitaire games. The cards are Dmitry Fomin's English pattern, the \
+           tables Poly Haven's textures and the sounds Kenney's, all CC0.";
         maker = "Sente";
         since = 2026;
       }
-    solitaire
+    (solitaire ~clock:env#mono_clock)

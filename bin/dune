@@ -1,5 +1,5 @@
 (executable
  (name solitaire)
- (libraries guitype game layout eio_main)
+ (libraries guitype game layout motion eio eio_main mtime)
  (preprocess
   (pps ppx_guitype)))

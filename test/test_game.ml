@@ -386,6 +386,24 @@ let drops_once_the_other_colour_is_up () =
   let t = Table.drop_safely t in
   Alcotest.(check (list string)) "up" [] (shown (Table.cards t (Tableau 0)))
 
+let drops_one_at_a_time () =
+  let t =
+    Table.arrange klondike
+      [ (Tableau 0, [ up "3C"; up "AH" ]); (Waste, [ up "2C"; up "AC" ]) ]
+  in
+  let tables = Table.safe_drops t in
+  Alcotest.(check int) "a table a card" 3 (List.length tables);
+  Alcotest.(check (list string))
+    "the last is all of them" []
+    (shown
+       (Table.cards
+          (match List.rev tables with last :: _ -> last | [] -> t)
+          Waste));
+  Alcotest.(check int)
+    "none where none is safe" 0
+    (List.length
+       (Table.safe_drops (Table.arrange klondike [ (Tableau 0, [ up "3C" ]) ])))
+
 (* Winning *)
 
 let wins () =
@@ -469,6 +487,7 @@ let () =
           Alcotest.test_case "cards before an empty column" `Quick
             goes_to_cards_before_an_empty_column;
           Alcotest.test_case "drops what is safe" `Quick drops_what_is_safe;
+          Alcotest.test_case "drops one at a time" `Quick drops_one_at_a_time;
           Alcotest.test_case "drops once the other colour is up" `Quick
             drops_once_the_other_colour_is_up;
           Alcotest.test_case "won" `Quick wins;

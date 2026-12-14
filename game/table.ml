@@ -292,7 +292,7 @@ let is_safe t (card : Card.t) =
       List.for_all (fun suit -> built t suit >= rank - 1) others
   | Up_in_suit -> false
 
-let rec drop_safely t =
+let safe_drop t =
   let up from =
     match Piles.find_opt from t.piles with
     | Some ({ card; face = Up } :: _) when is_safe t card -> (
@@ -308,4 +308,10 @@ let rec drop_safely t =
         | Pile.Waste | Tableau _ -> true | Stock | Foundation _ -> false)
       (Rules.piles t.rules)
   in
-  match List.find_map up sources with Some t -> drop_safely t | None -> t
+  List.find_map up sources
+
+let rec safe_drops t =
+  match safe_drop t with Some next -> next :: safe_drops next | None -> []
+
+let drop_safely t =
+  match List.rev (safe_drops t) with last :: _ -> last | [] -> t

@@ -52,6 +52,10 @@ val destination : t -> from:Pile.t -> cards:int -> Pile.t option
 (** Where the top [cards] of [from] go when double-clicked: a foundation that
     takes them, else a tableau pile with cards that does, else an empty one. *)
 
+val safe_drops : t -> t list
+(** The tables as each card that no card left could need goes up, one card at a
+    time, as {!drop_safely} plays them: none if there is none. *)
+
 val drop_safely : t -> t
 (** Every card that no card left on the tableau could need, played to the
     foundations: an ace or a two, or, where the tableau builds in alternate

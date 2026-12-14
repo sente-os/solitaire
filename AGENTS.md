@@ -20,13 +20,16 @@ game/   the engine: cards, numbered deals, a game's rules as data, and the
         table they are played on; each game, as Klondike, its rules
 layout/ where each pile and card lies on a table of a given size, and what
         is under the pointer
+motion/ how cards glide and turn from one layout to the next, and a won
+        table fanned out
 bin/    the program: its window, the cards and skins it draws, and Looks…,
         where a skin is chosen
 cards/  Fomin's faces, CC0, fetched by scripts/cards.sh
 skins/  each skin's table and card back, made by scripts/skins.sh from Poly
         Haven's textures, CC0, and art/back.svg
 art/    what the scripts draw from
-scripts/ what fetches and makes cards/ and skins/, on the Mac
+sounds/ Kenney's card sounds, CC0, fetched by scripts/sounds.sh
+scripts/ what fetches and makes cards/, skins/ and sounds/, on the Mac
 test/   tests
 ```
 
@@ -42,5 +45,7 @@ test/   tests
 - KPatience, AisleRiot and PySolFC are read for rules and behaviour and never
   translated: they are GPL, and Solitaire is MIT.
 - Solitaire is a native game of Games': it shows nowhere else.
+- A sound is a system sound event, "Solitaire: …", so a person changes or
+  silences it in Sounds; Game ▸ Sounds silences them all.
 - Art is CC0 alone, and credited in About: the faces Fomin's, the tables Poly
-  Haven's, the backs our own.
+  Haven's, the sounds Kenney's, the backs our own.

@@ -1,0 +1,159 @@
+module Card = Game.Card
+module Pile = Game.Pile
+module Table = Game.Table
+
+let klondike = Game.Klondike.rules One
+
+let card text =
+  match
+    List.find_opt (fun c -> String.equal (Card.to_string c) text) Card.deck
+  with
+  | Some c -> c
+  | None -> invalid_arg text
+
+let up text = { Table.card = card text; face = Up }
+let down text = { Table.card = card text; face = Down }
+let lay table = Layout.make table ~width:800. ~height:600. ~gap:10.
+
+let where (cards : Motion.card list) text =
+  match
+    List.find_opt
+      (fun (c : Motion.card) ->
+        String.equal (Card.to_string c.placed.card) text)
+      cards
+  with
+  | Some c -> c
+  | None -> Alcotest.fail (text ^ " is not drawn")
+
+let rect_of (layout : Layout.t) text =
+  match
+    List.find_opt
+      (fun (c : Layout.card) ->
+        String.equal (Card.to_string c.placed.card) text)
+      layout.cards
+  with
+  | Some c -> c.rect
+  | None -> Alcotest.fail (text ^ " is not laid")
+
+let before =
+  Table.arrange klondike
+    [ (Tableau 0, [ up "5H" ]); (Tableau 1, [ down "9C"; up "4S" ]) ]
+
+let after =
+  match
+    Table.play before (Move { from = Tableau 1; cards = 1; onto = Tableau 0 })
+  with
+  | Ok t -> t
+  | Error e -> Alcotest.fail (Table.error_to_string e)
+
+let glides () =
+  let a = lay before and b = lay after in
+  let m = Motion.between a b in
+  Alcotest.(check bool) "moves" true (Motion.moves m);
+  Alcotest.(check (float 0.5))
+    "starts where it was" (rect_of a "4S").left
+    (where (Motion.at m 0.) "4S").rect.left;
+  Alcotest.(check (float 0.5))
+    "ends where it is" (rect_of b "4S").top
+    (where (Motion.at m 1.) "4S").rect.top;
+  let half = (where (Motion.at m 0.5) "4S").rect.left in
+  Alcotest.(check bool)
+    "past halfway at half the time" true
+    (Float.abs (half -. (rect_of b "4S").left)
+    < Float.abs (half -. (rect_of a "4S").left))
+
+let turns () =
+  let m = Motion.between (lay before) (lay after) in
+  let at p = where (Motion.at m p) "9C" in
+  Alcotest.(check bool)
+    "face down first" true
+    (match (at 0.1).placed.face with Down -> true | Up -> false);
+  Alcotest.(check (float 0.001)) "edge on halfway" 0. (at 0.5).turned;
+  Alcotest.(check bool)
+    "face up last" true
+    (match (at 1.).placed.face with Up -> true | Down -> false);
+  Alcotest.(check (float 0.001)) "flat at the end" 1. (at 1.).turned
+
+let moving_over_still () =
+  let m = Motion.between (lay before) (lay after) in
+  let order =
+    List.map
+      (fun (c : Motion.card) -> Card.to_string c.placed.card)
+      (Motion.at m 0.5)
+  in
+  Alcotest.(check string)
+    "the moving card last" "4S"
+    (match List.rev order with last :: _ -> last | [] -> "")
+
+let still () =
+  let a = lay before in
+  Alcotest.(check bool)
+    "nothing moves" false
+    (Motion.moves (Motion.between a a))
+
+let staggered () =
+  let deal =
+    match Game.Deal.number 1 with
+    | Some n -> Table.deal klondike n
+    | None -> Alcotest.fail "deal 1 is a deal"
+  in
+  let laid = lay deal in
+  let stock = { Layout.left = 10.; top = 10.; right = 90.; bottom = 130. } in
+  let empty = lay (Table.arrange klondike []) in
+  let m = Motion.between ~from:stock ~stagger:0.05 empty laid in
+  let at p =
+    List.length
+      (List.filter
+         (fun (c : Motion.card) ->
+           c.rect.left = stock.left && c.rect.top = stock.top)
+         (Motion.at m p))
+  in
+  Alcotest.(check bool) "all at the stock at first" true (at 0. > 40);
+  Alcotest.(check bool)
+    "face down there" true
+    (List.for_all
+       (fun (c : Motion.card) ->
+         match c.placed.face with Down -> true | Up -> false)
+       (Motion.at m 0.));
+  Alcotest.(check bool) "fewer later" true (at 0.5 < at 0.1);
+  Alcotest.(check int) "only the stock's own at the end" 24 (at 1.)
+
+let fans () =
+  let won =
+    Table.arrange klondike
+      (List.mapi
+         (fun i (suit : Card.suit) ->
+           ( Pile.Foundation i,
+             List.filter_map
+               (fun (c : Card.t) ->
+                 if Card.same_suit c { c with suit } then
+                   Some { Table.card = c; face = Up }
+                 else None)
+               Card.deck ))
+         [ Clubs; Diamonds; Hearts; Spades ])
+  in
+  let shown = Motion.fanned (lay won) ~width:800. ~height:600. ~gap:10. in
+  let r = rect_of shown in
+  Alcotest.(check bool)
+    "a row a suit" true
+    (Float.equal (r "AS").top (r "KS").top);
+  Alcotest.(check bool) "ace to king" true ((r "AS").left < (r "KS").left);
+  Alcotest.(check bool)
+    "within the window" true
+    ((r "KD").right <= 800. && (r "KD").bottom <= 600.);
+  Alcotest.(check bool) "rows apart" true ((r "AS").top < (r "AH").top)
+
+let () =
+  Alcotest.run "motion"
+    [
+      ( "motion",
+        [
+          Alcotest.test_case "a card glides" `Quick glides;
+          Alcotest.test_case "a card turns over" `Quick turns;
+          Alcotest.test_case "moving cards over still ones" `Quick
+            moving_over_still;
+          Alcotest.test_case "nothing moves" `Quick still;
+          Alcotest.test_case "the deal is staggered" `Quick staggered;
+          Alcotest.test_case "a won table fans out" `Quick fans;
+        ] );
+    ]

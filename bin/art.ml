@@ -23,6 +23,7 @@ let folder name =
 
 let faces = folder "cards"
 let skins = folder "skins"
+let sounds = folder "sounds"
 
 let face_file (card : Card.t) =
   Filename.concat faces (Card.to_string card ^ ".png")
@@ -65,6 +66,15 @@ let edge frame =
     ~width:1.
     (Drawing.rounded ~radius:(radius frame) (inset frame 0.5))
 
+(* The whole picture in the frame: squeezed, as a card is when it turns,
+   rather than cut. *)
+let whole (picture : Drawing.picture) frame =
+  Drawing.Shape
+    (Image
+       ( picture,
+         { left = 0.; top = 0.; right = picture.width; bottom = picture.height },
+         frame ))
+
 let card ~(size : Drawing.size) ~(skin : Skin.t) (placed : Table.placed)
     (frame : Drawing.rect) : _ Drawing.t list =
   let height = frame.bottom -. frame.top in
@@ -73,7 +83,7 @@ let card ~(size : Drawing.size) ~(skin : Skin.t) (placed : Table.placed)
   match placed.face with
   | Down -> (
       match picture skin.back with
-      | Some back -> [ Drawing.picture back frame ]
+      | Some back -> [ whole back frame ]
       | None ->
           [
             Drawing.fill Highlight shape;
@@ -87,7 +97,7 @@ let card ~(size : Drawing.size) ~(skin : Skin.t) (placed : Table.placed)
           ])
   | Up -> (
       match picture (Some (face_file placed.card)) with
-      | Some face -> [ Drawing.picture face frame ]
+      | Some face -> [ whole face frame ]
       | None ->
           let colour : Drawing.color =
             match Card.colour placed.card with

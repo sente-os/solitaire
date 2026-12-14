@@ -41,8 +41,12 @@
     (< 0.5.0)))
   (mlx
    (>= 0.12))
+  (eio
+   (>= 1.5))
   (eio_main
    (>= 1.5))
+  (mtime
+   (>= 2.0))
   (alcotest
    (and
     :with-test
