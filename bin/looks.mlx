@@ -10,12 +10,12 @@ module Table = Game.Table
 
 type choice = Skin of string | Deck of string
 
-let columns = 4
+let columns = 5
 
 (* A tile's picture, ems, and the room for its name under it and a section's
    heading over it. *)
-let tile_width = 10.
-let tile_height = 6.5
+let tile_width = 9.
+let tile_height = 6.
 let label = 1.8
 let heading = 2.4
 let face rank suit : Table.placed = { card = { rank; suit }; face = Up }
