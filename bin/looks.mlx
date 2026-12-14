@@ -119,8 +119,7 @@ let window ~skin ~deck ~wear ~on_close =
       width=((tile_width *. Float.of_int columns) +. Float.of_int (columns + 1))
       height=(fun _ ->
                section_height (List.length skins)
-               +. section_height (List.length decks)
-               +. 1.)
+               +. section_height (List.length decks))
       grows=Fixed
       draw=(fun size -> draw ~skins ~decks ~skin:(skin ()) ~deck:(deck ()) size)
       on_press=wear
