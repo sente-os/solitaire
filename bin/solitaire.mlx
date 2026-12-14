@@ -430,7 +430,10 @@ let solitaire ~clock () =
         "Sounds"
       </Menu.Item>
       <Menu.Separator />
-      <Menu.Item on_click=(fun () -> R.set set_looks_shown true)>
+      <Menu.Item
+        on_click=(fun () ->
+                     R.set set_looks_shown true;
+                     Window.to_front looks_shown)>
         "Looks\u{2026}"
       </Menu.Item>
     </Menu>
