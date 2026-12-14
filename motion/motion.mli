@@ -16,6 +16,8 @@ val between :
   ?held:Layout.card list ->
   ?from:Layout.rect ->
   ?stagger:float ->
+  ?order:(Layout.card -> Layout.card -> int) ->
+  ?ease:(float -> float) ->
   Layout.t ->
   Layout.t ->
   t
@@ -36,6 +38,9 @@ val at : t -> float -> card list
 val ease : float -> float
 (** How far a card has gone when that much of its time has passed: fast, then
     slowing as it arrives. *)
+
+val smooth : float -> float
+(** As {!ease}, but setting off slowly too, as a card dealt does. *)
 
 val fanned : Layout.t -> width:float -> height:float -> gap:float -> Layout.t
 (** A won table shown off: each suit in a row of its own, ace to king, fanned

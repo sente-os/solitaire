@@ -14,7 +14,7 @@ type way = {
   ends : float;
 }
 
-type t = { still : card list; moving : way list }
+type t = { still : card list; moving : way list; ease : float -> float }
 
 let same_rect (a : Layout.rect) (b : Layout.rect) =
   Float.equal a.left b.left && Float.equal a.top b.top
@@ -29,8 +29,13 @@ let same_face (a : Table.placed) (b : Table.placed) =
 let find (cards : Layout.card list) card =
   List.find_opt (fun (c : Layout.card) -> Card.equal c.placed.card card) cards
 
-let between ?(held = []) ?from ?(stagger = 0.) (before : Layout.t)
-    (after : Layout.t) =
+let ease p = 1. -. ((1. -. p) ** 3.)
+
+let smooth p =
+  if p < 0.5 then 4. *. p *. p *. p else 1. -. ((((-2. *. p) +. 2.) ** 3.) /. 2.)
+
+let between ?(held = []) ?from ?(stagger = 0.) ?order ?(ease = ease)
+    (before : Layout.t) (after : Layout.t) =
   let ways =
     List.map
       (fun (c : Layout.card) ->
@@ -47,6 +52,11 @@ let between ?(held = []) ?from ?(stagger = 0.) (before : Layout.t)
             | Some start -> (c, { c.placed with face = Down }, start)
             | None -> (c, c.placed, c.rect)))
       after.cards
+  in
+  let ways =
+    match order with
+    | Some order -> List.stable_sort (fun (a, _, _) (b, _, _) -> order a b) ways
+    | None -> ways
   in
   let moves (c : Layout.card) first start =
     (not (same_rect start c.rect)) || not (same_face first c.placed)
@@ -81,10 +91,9 @@ let between ?(held = []) ?from ?(stagger = 0.) (before : Layout.t)
           (n, { placed = c.placed; rect = c.rect; turned = 1. } :: still, moving))
       (0, [], []) ways
   in
-  { still = List.rev still; moving = List.rev moving }
+  { still = List.rev still; moving = List.rev moving; ease }
 
 let moves t = not (List.is_empty t.moving)
-let ease p = 1. -. ((1. -. p) ** 3.)
 let clamp p = Float.min 1. (Float.max 0. p)
 
 let along (a : Layout.rect) (b : Layout.rect) p : Layout.rect =
@@ -96,7 +105,7 @@ let along (a : Layout.rect) (b : Layout.rect) p : Layout.rect =
     bottom = mix a.bottom b.bottom;
   }
 
-let place way progress =
+let place ~ease way progress =
   let p = clamp ((progress -. way.begins) /. (way.ends -. way.begins)) in
   let rect = along way.start way.finish (ease p) in
   if same_face way.first way.last then { placed = way.last; rect; turned = 1. }
@@ -112,7 +121,10 @@ let at t progress =
   let waiting, going =
     List.partition (fun way -> progress <= way.begins) gliding
   in
-  t.still @ List.map (fun way -> place way progress) (turning @ waiting @ going)
+  t.still
+  @ List.map
+      (fun way -> place ~ease:t.ease way progress)
+      (turning @ waiting @ going)
 
 let fanned (layout : Layout.t) ~width ~height ~gap : Layout.t =
   let row : Card.suit -> float = function

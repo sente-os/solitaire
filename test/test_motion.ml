@@ -118,6 +118,29 @@ let staggered () =
   Alcotest.(check bool) "fewer later" true (at 0.5 < at 0.1);
   Alcotest.(check int) "only the stock's own at the end" 24 (at 1.)
 
+let in_order () =
+  let both =
+    lay
+      (Table.arrange klondike
+         [ (Tableau 0, [ up "5H" ]); (Tableau 1, [ up "4S" ]) ])
+  in
+  let empty = lay (Table.arrange klondike []) in
+  let from = { Layout.left = 0.; top = 0.; right = 80.; bottom = 120. } in
+  let first_off order =
+    let m = Motion.between ~from ~stagger:0.5 ?order empty both in
+    List.filter_map
+      (fun (c : Motion.card) ->
+        if c.rect.left > 0. then Some (Card.to_string c.placed.card) else None)
+      (Motion.at m 0.25)
+  in
+  Alcotest.(check (list string)) "as laid" [ "5H" ] (first_off None);
+  Alcotest.(check (list string))
+    "as ordered" [ "4S" ]
+    (first_off
+       (Some
+          (fun (x : Layout.card) (y : Layout.card) ->
+            Pile.compare y.pile x.pile)))
+
 let fans () =
   let won =
     Table.arrange klondike
@@ -154,6 +177,7 @@ let () =
             moving_over_still;
           Alcotest.test_case "nothing moves" `Quick still;
           Alcotest.test_case "the deal is staggered" `Quick staggered;
+          Alcotest.test_case "cards start in their order" `Quick in_order;
           Alcotest.test_case "a won table fans out" `Quick fans;
         ] );
     ]

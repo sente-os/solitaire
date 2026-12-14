@@ -30,7 +30,8 @@ type scene = Laid of Table.t | Fanned of Table.t
 
 (* One motion of the table's, from a scene to the next: how long it takes,
    how far apart its cards start, the cards held as it starts, whether the
-   cards it gains come from the stock, and the sound it begins with. *)
+   cards it gains come from the stock, whether they come in the order a
+   dealer deals them, and the sound it begins with. *)
 type step = {
   before : scene;
   after : scene;
@@ -38,12 +39,33 @@ type step = {
   stagger : float;
   held : Layout.card list;
   from_stock : bool;
+  dealt : bool;
   sound : Sound.t option;
 }
 
 type running = { step : step; started : Mtime.t; rest : step list }
 
 let frame = Mtime.Span.(16 * ms)
+
+(* The order a dealer deals the tableau: a card to each column still short,
+   row by row, left to right; the rest as they lie. *)
+let dealing (layout : Layout.t) =
+  let height pile =
+    List.length
+      (List.filter
+         (fun (c : Layout.card) -> Pile.equal c.pile pile)
+         layout.cards)
+  in
+  let key (c : Layout.card) =
+    match c.pile with
+    | Tableau column -> (height c.pile - 1 - c.above, column)
+    | Stock | Waste | Foundation _ -> (-1, 0)
+  in
+  fun a b ->
+    let (row_a, column_a), (row_b, column_b) = (key a, key b) in
+    match Int.compare row_a row_b with
+    | 0 -> Int.compare column_a column_b
+    | order -> order
 
 let solitaire ~clock () =
   let draw_three, keep_draw_three = Setting.flag "Draw three" ~default:false in
@@ -112,8 +134,8 @@ let solitaire ~clock () =
   in
   let still () = R.set set_motion None in
   let step ?(seconds = 0.2) ?(stagger = 0.) ?(held = []) ?(from_stock = false)
-      ?sound before after =
-    { before; after; seconds; stagger; held; from_stock; sound }
+      ?(dealt = false) ?sound before after =
+    { before; after; seconds; stagger; held; from_stock; dealt; sound }
   in
   (* A won table, once its last card is up, fans out. *)
   let finale table =
@@ -126,7 +148,8 @@ let solitaire ~clock () =
   let deal_in table =
     animate
       [
-        step ~seconds:1.2 ~stagger:0.03 ~from_stock:true ~sound:dealt
+        step ~seconds:2.4 ~stagger:0.03 ~from_stock:true ~dealt:true
+          ~sound:dealt
           (Laid (Table.arrange (rules ()) []))
           (Laid table);
       ]
@@ -299,8 +322,12 @@ let solitaire ~clock () =
               else None
             in
             let m =
-              Motion.between ~held:step.held ?from ~stagger:step.stagger before
-                after
+              if step.dealt then
+                Motion.between ?from ~stagger:step.stagger
+                  ~order:(dealing after) ~ease:Motion.smooth before after
+              else
+                Motion.between ~held:step.held ?from ~stagger:step.stagger
+                  before after
             in
             (step.after, Motion.at m (Float.min 1. (elapsed /. step.seconds)))
         | None ->
