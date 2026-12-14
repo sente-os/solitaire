@@ -221,3 +221,10 @@
  (forbid Js.Console
   (use "a value returned to the caller")
   (except **/bin/** **/test/** **/examples/** **/bench/**)))
+
+; This repository's own.
+
+(per-path
+ (paths */bin/** bin/**)
+ (ignore open-of-ordinary-module)
+ (reason "open Guitype: its tags name the components, the vocabulary every view is written in"))

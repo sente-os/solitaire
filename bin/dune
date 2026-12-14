@@ -1,0 +1,5 @@
+(executable
+ (name solitaire)
+ (libraries guitype game layout eio_main)
+ (preprocess
+  (pps ppx_guitype)))

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="540" viewBox="0 0 360 540">
+<!-- A card's back, the shape of Fomin's faces: a white border round a field
+     of fine diamonds. scripts/skins.sh draws it in each skin's colours,
+     given in the address as ?field=RRGGBB&lines=RRGGBB. -->
+<defs>
+  <pattern id="diamonds" width="18" height="18" patternUnits="userSpaceOnUse"
+           patternTransform="rotate(45 180 270)">
+    <rect width="18" height="18" fill="var(--field)"/>
+    <path d="M0 0H18M0 0V18" stroke="var(--lines)" stroke-width="2.2"/>
+  </pattern>
+</defs>
+<style>
+  :root { --field: #8b1e2d; --lines: #b3485a; }
+</style>
+<script>
+  const q = new URLSearchParams(location.search);
+  for (const k of ["field", "lines"])
+    if (q.get(k)) document.documentElement.style.setProperty("--" + k, "#" + q.get(k));
+</script>
+<rect x="1" y="1" width="358" height="538" rx="18" fill="#fff" stroke="#9a9a9a" stroke-width="2"/>
+<rect x="20" y="20" width="320" height="500" rx="8" fill="url(#diamonds)"/>
+<rect x="28" y="28" width="304" height="484" rx="5" fill="none" stroke="var(--lines)" stroke-width="3"/>
+</svg>

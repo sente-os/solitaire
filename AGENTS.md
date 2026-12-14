@@ -18,6 +18,15 @@ They run on any system.
 ```
 game/   the engine: cards, numbered deals, a game's rules as data, and the
         table they are played on; each game, as Klondike, its rules
+layout/ where each pile and card lies on a table of a given size, and what
+        is under the pointer
+bin/    the program: its window, the cards and skins it draws, and Looks…,
+        where a skin is chosen
+cards/  Fomin's faces, CC0, fetched by scripts/cards.sh
+skins/  each skin's table and card back, made by scripts/skins.sh from Poly
+        Haven's textures, CC0, and art/back.svg
+art/    what the scripts draw from
+scripts/ what fetches and makes cards/ and skins/, on the Mac
 test/   tests
 ```
 
@@ -33,3 +42,5 @@ test/   tests
 - KPatience, AisleRiot and PySolFC are read for rules and behaviour and never
   translated: they are GPL, and Solitaire is MIT.
 - Solitaire is a native game of Games': it shows nowhere else.
+- Art is CC0 alone, and credited in About: the faces Fomin's, the tables Poly
+  Haven's, the backs our own.

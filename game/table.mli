@@ -47,3 +47,12 @@ val play : t -> move -> (t, error) result
 
 val won : t -> bool
 (** Every card is on the foundations. *)
+
+val destination : t -> from:Pile.t -> cards:int -> Pile.t option
+(** Where the top [cards] of [from] go when double-clicked: a foundation that
+    takes them, else a tableau pile with cards that does, else an empty one. *)
+
+val drop_safely : t -> t
+(** Every card that no card left on the tableau could need, played to the
+    foundations: an ace or a two, or, where the tableau builds in alternate
+    colours, a card both of whose lower cards of the other colour are up. *)

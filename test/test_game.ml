@@ -27,6 +27,11 @@ let shown (cards : Table.placed list) =
       | Down -> "(" ^ Card.to_string p.card ^ ")")
     cards
 
+let pile =
+  Alcotest.testable
+    (fun ppf p -> Format.pp_print_string ppf (Pile.to_string p))
+    Pile.equal
+
 let error =
   Alcotest.testable
     (fun ppf e -> Format.pp_print_string ppf (Table.error_to_string e))
@@ -319,6 +324,68 @@ let arrange_refuses_a_pile_not_in_the_rules () =
     (Invalid_argument "Table.arrange: no tableau 7") (fun () ->
       ignore (Table.arrange klondike [ (Tableau 7, []) ] : Table.t))
 
+(* Double-click and dropping *)
+
+let goes_to_a_foundation_first () =
+  let t =
+    Table.arrange klondike
+      [ (Tableau 0, [ up "AH" ]); (Tableau 1, [ up "2S" ]); (Tableau 2, []) ]
+  in
+  Alcotest.(check (option pile))
+    "an ace" (Some (Foundation 0))
+    (Table.destination t ~from:(Tableau 0) ~cards:1)
+
+let goes_to_cards_before_an_empty_column () =
+  let t =
+    Table.arrange klondike
+      [
+        (Tableau 0, [ up "KH" ]);
+        (Tableau 1, [ up "QS" ]);
+        (Tableau 3, [ up "KC" ]);
+        (Tableau 4, [ up "9D" ]);
+      ]
+  in
+  Alcotest.(check (option pile))
+    "a queen on a king" (Some (Tableau 0))
+    (Table.destination t ~from:(Tableau 1) ~cards:1);
+  Alcotest.(check (option pile))
+    "a king, on the first empty column" (Some (Tableau 2))
+    (Table.destination t ~from:(Tableau 3) ~cards:1);
+  Alcotest.(check (option pile))
+    "nowhere" None
+    (Table.destination t ~from:(Tableau 4) ~cards:1)
+
+let drops_what_is_safe () =
+  let t =
+    Table.arrange klondike
+      [
+        (Tableau 0, [ up "3C"; up "AH" ]);
+        (Tableau 1, [ up "2H" ]);
+        (Waste, [ up "2C"; up "AC" ]);
+      ]
+  in
+  let t = Table.drop_safely t in
+  Alcotest.(check (list string))
+    "aces and twos" []
+    (shown (Table.cards t (Tableau 1)));
+  Alcotest.(check (list string)) "the waste" [] (shown (Table.cards t Waste));
+  Alcotest.(check (list string))
+    "a black three waits for the red twos" [ "3C" ]
+    (shown (Table.cards t (Tableau 0)))
+
+let drops_once_the_other_colour_is_up () =
+  let t =
+    Table.arrange klondike
+      [
+        (Foundation 0, [ up "AC"; up "2C" ]);
+        (Foundation 1, [ up "AH"; up "2H" ]);
+        (Foundation 2, [ up "AD"; up "2D" ]);
+        (Tableau 0, [ up "3C" ]);
+      ]
+  in
+  let t = Table.drop_safely t in
+  Alcotest.(check (list string)) "up" [] (shown (Table.cards t (Tableau 0)))
+
 (* Winning *)
 
 let wins () =
@@ -397,6 +464,13 @@ let () =
           Alcotest.test_case "refusals" `Quick refusals;
           Alcotest.test_case "arranged piles are the rules'" `Quick
             arrange_refuses_a_pile_not_in_the_rules;
+          Alcotest.test_case "a foundation first" `Quick
+            goes_to_a_foundation_first;
+          Alcotest.test_case "cards before an empty column" `Quick
+            goes_to_cards_before_an_empty_column;
+          Alcotest.test_case "drops what is safe" `Quick drops_what_is_safe;
+          Alcotest.test_case "drops once the other colour is up" `Quick
+            drops_once_the_other_colour_is_up;
           Alcotest.test_case "won" `Quick wins;
           Alcotest.test_case "rules check their deal" `Quick
             rules_check_their_deal;

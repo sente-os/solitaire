@@ -244,3 +244,68 @@ let won t =
       t.piles 0
   in
   on_foundations = List.length t.rules.deck
+
+let destination t ~from ~cards =
+  let takes onto = Result.is_ok (move t ~from ~cards ~onto) in
+  let piles = Rules.piles t.rules in
+  let foundations =
+    List.filter
+      (function
+        | Pile.Foundation _ -> true | Stock | Waste | Tableau _ -> false)
+      piles
+  and tableau, empty =
+    List.partition
+      (fun pile ->
+        match Piles.find_opt pile t.piles with
+        | Some (_ :: _) -> true
+        | Some [] | None -> false)
+      (List.filter
+         (function
+           | Pile.Tableau _ -> true | Stock | Waste | Foundation _ -> false)
+         piles)
+  in
+  List.find_opt takes (foundations @ tableau @ empty)
+
+(* How high the foundations of a suit are built: the card a lower card of the
+   other colour waits for. *)
+let built t (suit : Card.suit) =
+  Piles.fold
+    (fun pile cards highest ->
+      match (pile, cards) with
+      | Pile.Foundation _, { card; _ } :: _
+        when Card.same_suit card { card with suit } ->
+          Int.max highest (Card.rank_to_int card.rank)
+      | (Pile.Foundation _ | Stock | Waste | Tableau _), _ -> highest)
+    t.piles 0
+
+let is_safe t (card : Card.t) =
+  let rank = Card.rank_to_int card.rank in
+  rank <= 2
+  ||
+  match t.rules.tableau.build with
+  | Down_in_alternate_colours ->
+      let others : Card.suit list =
+        match Card.colour card with
+        | Red -> [ Clubs; Spades ]
+        | Black -> [ Diamonds; Hearts ]
+      in
+      List.for_all (fun suit -> built t suit >= rank - 1) others
+  | Up_in_suit -> false
+
+let rec drop_safely t =
+  let up from =
+    match Piles.find_opt from t.piles with
+    | Some ({ card; face = Up } :: _) when is_safe t card -> (
+        match destination t ~from ~cards:1 with
+        | Some (Pile.Foundation _ as onto) ->
+            Result.to_option (move t ~from ~cards:1 ~onto)
+        | Some (Stock | Waste | Tableau _) | None -> None)
+    | Some _ | None -> None
+  in
+  let sources =
+    List.filter
+      (function
+        | Pile.Waste | Tableau _ -> true | Stock | Foundation _ -> false)
+      (Rules.piles t.rules)
+  in
+  match List.find_map up sources with Some t -> drop_safely t | None -> t

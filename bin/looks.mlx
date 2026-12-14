@@ -1,0 +1,82 @@
+(* The window where the table's skin is chosen, by its picture: a piece of
+   the table with a card's back and an ace on it. A skin is worn as it is
+   clicked. *)
+
+open Guitype
+module R = Reactive
+
+let columns = 3
+
+(* A tile's picture, ems: as wide as two cards side by side with room
+   round them. *)
+let tile_width = 13.
+let tile_height = 8.5
+
+let ace : Game.Table.placed =
+  { card = { rank = Ace; suit = Spades }; face = Up }
+
+let back : Game.Table.placed =
+  { card = { rank = Ace; suit = Spades }; face = Down }
+
+let draw ~all ~worn (size : Drawing.size) : string Drawing.t list =
+  let em = size.em in
+  let gap = Float.round em in
+  let w = Float.round (tile_width *. em)
+  and h = Float.round (tile_height *. em) in
+  let label = Float.round (em *. 1.8) in
+  List.concat
+    (List.mapi
+       (fun i (skin : Skin.t) ->
+         let left = gap +. (Float.of_int (i mod columns) *. (w +. gap))
+         and top = gap +. (Float.of_int (i / columns) *. (h +. label +. gap)) in
+         let frame : Drawing.rect =
+           { left; top; right = left +. w; bottom = top +. h }
+         in
+         let card_height = Float.round (h *. 0.7) in
+         let card_width = Float.round (card_height /. Layout.aspect) in
+         let card_top = Float.round (top +. ((h -. card_height) /. 2.)) in
+         let middle = left +. (w /. 2.) in
+         let card x : Drawing.rect =
+           let x = Float.round x in
+           {
+             left = x;
+             top = card_top;
+             right = x +. card_width;
+             bottom = card_top +. card_height;
+           }
+         in
+         let worn_ring =
+           if String.equal skin.name worn then
+             [
+               Drawing.stroke Highlight ~width:3.
+                 (Drawing.rounded ~radius:4. (Art.inset frame (-2.5)));
+             ]
+           else []
+         in
+         Art.table ~size ~skin frame
+         @ Art.card ~size ~skin back
+             (card (middle -. card_width -. (em *. 0.3)))
+         @ Art.card ~size ~skin ace (card (middle +. (em *. 0.3)))
+         @ worn_ring
+         @ [
+             Drawing.text ~align:Center Panel_text ~size:em
+               { x = middle; y = frame.bottom +. (em *. 1.3) }
+               skin.name;
+             Drawing.area
+               { frame with bottom = frame.bottom +. label }
+               skin.name;
+           ])
+       all)
+
+let window ~worn ~wear ~on_close =
+  let all = Skin.all ~folder:Art.skins in
+  let rows = (List.length all + columns - 1) / columns in
+  <Window title="Looks" size=(1., 1.) resizable=false on_close>
+    <Canvas
+      width=((tile_width *. Float.of_int columns) +. Float.of_int (columns + 1))
+      height=(fun _ -> (Float.of_int rows *. (tile_height +. 1.8 +. 1.)) +. 1.)
+      grows=Fixed
+      draw=(fun size -> draw ~all ~worn:(R.get worn) size)
+      on_press=wear
+    />
+  </Window>

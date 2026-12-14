@@ -2,3 +2,7 @@ _build/
 _opam/
 *.install
 .DS_Store
+*.part
+
+# guitype as it is on its branch, beside the app until it is released
+/guitype

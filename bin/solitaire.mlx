@@ -1,0 +1,268 @@
+(* Solitaire: Klondike on a table that fills the window. A card is dragged,
+   or double-clicked to where it goes; what no card left needs goes up to
+   the foundations by itself. Every move can be undone. *)
+
+open Guitype
+module R = Reactive
+module Deal = Game.Deal
+module Pile = Game.Pile
+module Table = Game.Table
+module Klondike = Game.Klondike
+
+let signature = "application/x-vnd.sente-solitaire"
+
+(* A new deal is one of FreeCell's first million, as KPatience's are. *)
+let deals = 1_000_000
+
+type history = { past : Table.t list; now : Table.t; next : Table.t list }
+
+(* A press on a face-up card, and where the pointer is since. *)
+type drag = {
+  from : Pile.t;
+  cards : int;
+  start : Layout.point;
+  at : Layout.point;
+}
+
+let solitaire () =
+  let draw_three, keep_draw_three = Setting.flag "Draw three" ~default:false in
+  let skin_name, keep_skin = Setting.text "Skin" ~default:"Baize" in
+  let skin () = Skin.named ~folder:Art.skins (R.get skin_name) in
+  let looks_shown, set_looks_shown = R.create_signal false in
+  let rules () = Klondike.rules (if R.get draw_three then Three else One) in
+  let random = Random.State.make_self_init () in
+  let new_number () =
+    match Deal.number (1 + Random.State.int random deals) with
+    | Some number -> number
+    | None -> assert false (* 1 to a million are all deals *)
+  in
+  let number, set_number = R.create_signal (new_number ()) in
+  let history, set_history =
+    R.create_signal
+      { past = []; now = Table.deal (rules ()) (R.get number); next = [] }
+  in
+  let drag, set_drag = R.create_signal None in
+  let size = ref (0., 0., 0.) in
+  let deal number =
+    R.batch (fun () ->
+        R.set set_number number;
+        R.set set_history
+          { past = []; now = Table.deal (rules ()) number; next = [] };
+        R.set set_drag None)
+  in
+  let play move =
+    let h = R.get history in
+    match Table.play h.now move with
+    | Ok table ->
+        R.set set_history
+          { past = h.now :: h.past; now = Table.drop_safely table; next = [] }
+    | Error _ -> ()
+  in
+  let undo () =
+    let h = R.get history in
+    match h.past with
+    | before :: past ->
+        R.set set_history { past; now = before; next = h.now :: h.next }
+    | [] -> ()
+  in
+  let redo () =
+    let h = R.get history in
+    match h.next with
+    | after :: next ->
+        R.set set_history { past = h.now :: h.past; now = after; next }
+    | [] -> ()
+  in
+  let layout ?lifted () =
+    let width, height, gap = !size in
+    Layout.make ?lifted (R.get history).now ~width ~height ~gap
+  in
+  (* Where the dragged cards are: where they lay, moved as the pointer is. *)
+  let dragged (d : drag) =
+    List.filter_map
+      (fun (c : Layout.card) ->
+        if Pile.equal c.pile d.from && c.above < d.cards then
+          Some
+            ( c.placed,
+              Layout.offset c.rect ~x:(d.at.x -. d.start.x)
+                ~y:(d.at.y -. d.start.y) )
+        else None)
+      (layout ()).cards
+  in
+  let on_pointer (what : Canvas.pointer) (point : Drawing.point) =
+    let at = { Layout.x = point.x; y = point.y } in
+    match what with
+    | Pressed -> (
+        let here = layout () in
+        match Layout.card_at here at with
+        | Some { pile = Stock; _ } -> play Draw
+        | Some
+            {
+              pile = (Waste | Foundation _) as from;
+              above = 0;
+              placed = { face = Up; _ };
+              _;
+            } ->
+            R.set set_drag (Some { from; cards = 1; start = at; at })
+        | Some { pile = Tableau _ as from; above; placed = { face = Up; _ }; _ }
+          ->
+            R.set set_drag (Some { from; cards = above + 1; start = at; at })
+        | Some _ -> ()
+        | None -> (
+            match Layout.pile_at here at with
+            | Some Stock -> play Draw
+            | Some (Waste | Foundation _ | Tableau _) | None -> ()))
+    | Double_pressed -> (
+        match Layout.card_at (layout ()) at with
+        | Some { pile = from; above; placed = { face = Up; _ }; _ } -> (
+            R.set set_drag None;
+            let cards = above + 1 in
+            match Table.destination (R.get history).now ~from ~cards with
+            | Some onto -> play (Move { from; cards; onto })
+            | None -> ())
+        | Some _ | None -> ())
+    | Dragged ->
+        Option.iter (fun d -> R.set set_drag (Some { d with at })) (R.get drag)
+    | Released ->
+        Option.iter
+          (fun (d : drag) ->
+            R.set set_drag None;
+            match dragged d with
+            | (_, bottom) :: _
+              when not
+                     (Float.equal d.at.x d.start.x
+                     && Float.equal d.at.y d.start.y) -> (
+                let lifted = layout ~lifted:(d.from, d.cards) () in
+                match Layout.target lifted bottom with
+                | Some onto when not (Pile.equal onto d.from) ->
+                    play (Move { from = d.from; cards = d.cards; onto })
+                | Some _ | None -> ())
+            | _ -> ())
+          (R.get drag)
+    | Secondary_pressed | Scrolled _ -> ()
+  in
+  let draw () =
+    let table = (R.get history).now in
+    let drag = R.get drag in
+    fun ({ width; height; em; _ } as s : Drawing.size) : unit Drawing.t list ->
+      let gap = Float.round (em *. 0.8) in
+      size := (width, height, gap);
+      let lifted = Option.map (fun (d : drag) -> (d.from, d.cards)) drag in
+      let here = Layout.make ?lifted table ~width ~height ~gap in
+      let skin = skin () in
+      let felt =
+        Art.table ~size:s ~skin
+          { left = 0.; top = 0.; right = width; bottom = height }
+      in
+      let places =
+        List.map
+          (fun (_, r) ->
+            let frame = Art.rect r in
+            Drawing.stroke
+              (Faded (Document, 0.35))
+              ~width:1.
+              (Drawing.rounded ~radius:(Art.radius frame) (Art.inset frame 0.5)))
+          here.piles
+      in
+      let cards =
+        List.concat_map
+          (fun (c : Layout.card) ->
+            Art.card ~size:s ~skin c.placed (Art.rect c.rect))
+          here.cards
+      in
+      let in_hand =
+        match drag with
+        | Some d ->
+            List.concat_map
+              (fun (placed, r) -> Art.card ~size:s ~skin placed (Art.rect r))
+              (dragged d)
+        | None -> []
+      in
+      let won =
+        if Table.won table then
+          [
+            Drawing.text ~align:Center ~bold:true Document ~size:(em *. 2.)
+              { x = width /. 2.; y = height /. 2. }
+              "Won";
+            Drawing.text ~align:Center Document ~size:em
+              { x = width /. 2.; y = (height /. 2.) +. (em *. 2.) }
+              "Alt+N deals another";
+          ]
+        else []
+      in
+      felt @ places @ cards @ in_hand @ won
+  in
+  let set_draw_three on =
+    (match keep_draw_three on with
+    | Ok () -> ()
+    | Error e -> prerr_endline (Setting.error_to_string e));
+    deal (R.get number)
+  in
+  let game_menu =
+    <Menu title="Game">
+      <Menu.Item
+        shortcut=(Command (Char 'n')) on_click=(fun () -> deal (new_number ()))>
+        "New game"
+      </Menu.Item>
+      <Menu.Item on_click=(fun () -> deal (R.get number))>
+        "Restart deal"
+      </Menu.Item>
+      <Menu.Separator />
+      <Menu.Item
+        checked=(R.get draw_three)
+        on_click=(fun () -> set_draw_three (not (R.get draw_three)))>
+        "Draw three"
+      </Menu.Item>
+      <Menu.Separator />
+      <Menu.Item on_click=(fun () -> R.set set_looks_shown true)>
+        "Looks\u{2026}"
+      </Menu.Item>
+    </Menu>
+  in
+  let edit_menu =
+    <Menu title="Edit">
+      <Menu.Item
+        shortcut=(Command (Char 'z'))
+        enabled=(not (List.is_empty (R.get history).past))
+        on_click=undo>
+        "Undo"
+      </Menu.Item>
+      <Menu.Item
+        shortcut=(Shift_command (Char 'z'))
+        enabled=(not (List.is_empty (R.get history).next))
+        on_click=redo>
+        "Redo"
+      </Menu.Item>
+    </Menu>
+  in
+  let wear name =
+    match keep_skin name with
+    | Ok () -> ()
+    | Error e -> prerr_endline (Setting.error_to_string e)
+  in
+  Window.while_ looks_shown (fun () ->
+      Looks.window ~worn:skin_name ~wear ~on_close:(fun () ->
+          R.set set_looks_shown false));
+  <Window
+    title=("Klondike, deal " ^ Int.to_string (R.get number :> int))
+    size=(64., 46.)
+    margin=No_spacing
+    menus=[ game_menu; edit_menu ]
+    on_close=App.quit>
+    <Canvas width=40. height=(fun _ -> 30.) grows=Both draw=(draw ()) on_pointer
+    />
+  </Window>
+
+let () =
+  Eio_main.run @@ fun _env ->
+  App.main ~id:signature
+    ~about:
+      {
+        name = "Solitaire";
+        version = "0.1.0";
+        description =
+          "Solitaire games. The cards are Dmitry Fomin's English pattern, and \
+           the tables Poly Haven's textures, both CC0.";
+        maker = "Sente";
+        since = 2026;
+      }
+    solitaire
