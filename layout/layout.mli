@@ -26,11 +26,12 @@ val make :
   height:float ->
   gap:float ->
   t
-(** The table in a window of that size, piles [gap] apart: the stock, the waste
-    and the foundations in a row above the tableau, the waste fanned when the
-    stock draws more than one, and a column closed up to fit the window's
-    height. [lifted] leaves out that pile's top cards, as they are dragged. A
-    card is [aspect] times as high as it is wide, {!aspect} unless given. *)
+(** The table in the middle of a window of that size, piles [gap] apart: the
+    stock, the waste and the foundations in a row above the tableau, the waste
+    fanned when the stock draws more than one, and a column closed up to fit the
+    window's height. [lifted] leaves out that pile's top cards, as they are
+    dragged. A card is [aspect] times as high as it is wide, {!aspect} unless
+    given. *)
 
 val card_at : t -> point -> card option
 (** The card drawn uppermost at that point. *)

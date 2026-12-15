@@ -10,6 +10,10 @@ module Pile = Game.Pile
 module Table = Game.Table
 module Klondike = Game.Klondike
 
+(* The cards are as large as the window lets them be, up to this size, at which
+   seven columns fill its width: any more would be empty table. *)
+let widest = 64.
+let tallest = 46.
 let signature = "application/x-vnd.sente-solitaire"
 
 (* A new deal is one of FreeCell's first million, as KPatience's are. *)
@@ -468,7 +472,9 @@ let solitaire ~clock () =
         ~on_close:(fun () -> R.set set_looks_shown false));
   <Window
     title=("Klondike, deal " ^ Int.to_string (R.get number :> int))
-    size=(64., 46.)
+    size=(widest, tallest)
+    max_width=widest
+    max_height=tallest
     margin=No_spacing
     menus=[ game_menu; edit_menu ]
     on_close=App.quit>

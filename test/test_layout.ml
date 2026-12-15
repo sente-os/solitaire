@@ -45,6 +45,15 @@ let piles_in_rows () =
     "a card's shape" 1.5
     (l.card_height /. l.card_width)
 
+let centred () =
+  let l =
+    Layout.make (Table.arrange klondike []) ~width:1600. ~height:600. ~gap:10.
+  in
+  let left = (place l Stock).left
+  and right = 1600. -. (place l (Tableau 6)).right in
+  Alcotest.(check bool) "room at the sides" true (left > 10.);
+  Alcotest.(check (float 1.)) "alike on both" left right
+
 let a_deck's_shape () =
   let l =
     Layout.make ~aspect:1.4
@@ -148,6 +157,7 @@ let () =
       ( "klondike",
         [
           Alcotest.test_case "piles in rows" `Quick piles_in_rows;
+          Alcotest.test_case "centred in a wide window" `Quick centred;
           Alcotest.test_case "a deck's shape" `Quick a_deck's_shape;
           Alcotest.test_case "the uppermost card" `Quick uppermost_card;
           Alcotest.test_case "a card below, by its corner" `Quick

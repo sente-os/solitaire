@@ -47,8 +47,10 @@ let make ?lifted ?(aspect = aspect) table ~width ~height ~gap =
   (* Whole pixels, so that a card's edge is sharp. *)
   let card_width = Float.max 1. (Float.round (Float.min across down)) in
   let card_height = Float.round (card_width *. aspect) in
+  let across = (Float.of_int columns *. (card_width +. gap)) -. gap in
+  let margin = Float.max gap (Float.round ((width -. across) /. 2.)) in
   let place column row =
-    let left = gap +. (Float.of_int column *. (card_width +. gap)) in
+    let left = margin +. (Float.of_int column *. (card_width +. gap)) in
     let top = gap +. (Float.of_int row *. (card_height +. gap)) in
     { left; top; right = left +. card_width; bottom = top +. card_height }
   in
