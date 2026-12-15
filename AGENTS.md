@@ -33,6 +33,7 @@ art/    what the scripts draw from
 sounds/ Kenney's card sounds, CC0, fetched by scripts/sounds.sh
 scripts/ what fetches and makes decks/, skins/ and sounds/, on the Mac
 test/   tests
+package/ its Haiku package's recipe, which sente-os/packages builds
 ```
 
 ## Rules
