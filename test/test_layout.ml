@@ -151,6 +151,49 @@ let three_fanned () =
       Alcotest.(check bool) "the top three apart" true (b < c && c < d)
   | _ -> Alcotest.fail "four cards"
 
+(* Taking a card moves none of those left and shows none drawn before. *)
+let what_is_left_of_a_draw_stays () =
+  let play t move =
+    match Table.play t move with
+    | Ok t -> t
+    | Error e -> Alcotest.fail (Table.error_to_string e)
+  in
+  let lefts ?lifted t =
+    List.filter_map
+      (fun (c : Layout.card) ->
+        if Pile.equal c.pile Waste then Some c.rect.left else None)
+      (lay ?lifted t).cards
+  in
+  let check = Alcotest.(check (list (float 0.01))) in
+  let t =
+    Table.arrange
+      (Game.Klondike.rules Three)
+      [
+        (Stock, List.map down [ "KS"; "6C"; "TC"; "KH"; "2C"; "3C" ]);
+        (Tableau 0, [ up "7H" ]);
+      ]
+  in
+  let t = play (play t Draw) Draw in
+  let place = (place (lay t) Waste).left in
+  let second, third =
+    match lefts t with
+    | [ a; b; c; d; e; f ] ->
+        check "the first draw under the second"
+          [ place; place; place; place ]
+          [ a; b; c; d ];
+        (e, f)
+    | _ -> Alcotest.fail "six cards"
+  in
+  Alcotest.(check bool) "fanned" true (place < second && second < third);
+  let left = [ place; place; place; place; second ] in
+  check "as the king is lifted" left (lefts ~lifted:(Waste, 1) t);
+  let t = play t (Move { from = Waste; cards = 1; onto = Tableau 1 }) in
+  check "once it is played" left (lefts t);
+  let t = play t (Move { from = Waste; cards = 1; onto = Tableau 0 }) in
+  check "once the six is too" [ place; place; place; place ] (lefts t);
+  check "the first draw, as the ten is lifted" [ place; place; place ]
+    (lefts ~lifted:(Waste, 1) t)
+
 let () =
   Alcotest.run "layout"
     [
@@ -169,5 +212,7 @@ let () =
             lifted_cards_are_left_out;
           Alcotest.test_case "long columns fit" `Quick long_columns_fit;
           Alcotest.test_case "three fanned" `Quick three_fanned;
+          Alcotest.test_case "what is left of a draw stays" `Quick
+            what_is_left_of_a_draw_stays;
         ] );
     ]

@@ -21,8 +21,8 @@ let aspect = 1.5
 let face_down_step = 0.1
 let face_up_step = 0.26
 
-(* How far the waste's top three cards show beside each other, as a part of
-   a card's width. *)
+(* How far the cards last drawn show beside each other, as a part of a card's
+   width. *)
 let fan_step = 0.22
 
 let offset r ~x ~y =
@@ -109,7 +109,12 @@ let make ?lifted ?(aspect = aspect) table ~width ~height ~gap =
         in
         laid
     | Waste ->
-        let fanned = Int.min count (match rules.stock with Draw n -> n) in
+        let fanned =
+          match lifted with
+          | Some (Pile.Waste, n) -> Table.drawn table - n
+          | Some ((Stock | Foundation _ | Tableau _), _) | None ->
+              Table.drawn table
+        in
         List.mapi
           (fun i placed ->
             let from_top = count - 1 - i in

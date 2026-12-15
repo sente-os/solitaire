@@ -11,7 +11,8 @@ val deal : Rules.t -> Deal.number -> t
 
 val arrange : Rules.t -> (Pile.t * placed list) list -> t
 (** A table with those piles as given, each from the bottom card up, and the
-    rest empty: a position to resume or to try a rule on.
+    rest empty: a position to resume or to try a rule on. The waste's top cards
+    are its last draw, as many as the rules draw.
 
     @raise Invalid_argument if a pile is not one of the rules'. *)
 
@@ -19,6 +20,10 @@ val rules : t -> Rules.t
 
 val cards : t -> Pile.t -> placed list
 (** From the bottom card up; empty for a pile the rules do not have. *)
+
+val drawn : t -> int
+(** How many of the cards last drawn are still on the waste, its top ones: none
+    once they are played, though cards drawn before them are left. *)
 
 type move =
   | Draw  (** The stock's move, as {!Rules.stock} says. *)

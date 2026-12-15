@@ -4,7 +4,7 @@ type face = Up | Down
 type placed = { card : Card.t; face : face }
 
 (* Each pile's cards from the top card down, as moves take and give them there. *)
-type t = { rules : Rules.t; piles : placed list Piles.t }
+type t = { rules : Rules.t; piles : placed list Piles.t; drawn : int }
 
 let empty rules =
   List.fold_left
@@ -12,6 +12,7 @@ let empty rules =
     Piles.empty (Rules.piles rules)
 
 let rules t = t.rules
+let drawn t = t.drawn
 
 let cards t pile =
   match Piles.find_opt pile t.piles with
@@ -27,7 +28,12 @@ let arrange rules given =
         Piles.add pile (List.rev cards) piles)
       (empty rules) given
   in
-  { rules; piles }
+  let drawn =
+    match (Piles.find_opt Pile.Waste piles, rules.stock) with
+    | Some waste, Draw n -> Int.min n (List.length waste)
+    | None, Draw _ -> 0
+  in
+  { rules; piles; drawn }
 
 let deal (rules : Rules.t) number =
   let columns =
@@ -72,7 +78,7 @@ let deal (rules : Rules.t) number =
       (List.map (fun card -> { card; face = Down }) stock)
       piles
   in
-  { rules; piles }
+  { rules; piles; drawn = 0 }
 
 type move = Draw | Move of { from : Pile.t; cards : int; onto : Pile.t }
 
@@ -145,8 +151,10 @@ let draw t =
               t with
               piles =
                 t.piles |> Piles.add Pile.Stock stock |> Piles.add Pile.Waste [];
+              drawn = 0;
             }
       | stock, waste ->
+          let drawn = Int.min n (List.length stock) in
           let rec turn n stock waste =
             match stock with
             | placed :: rest when n > 0 ->
@@ -160,6 +168,7 @@ let draw t =
               piles =
                 t.piles |> Piles.add Pile.Stock stock
                 |> Piles.add Pile.Waste waste;
+              drawn;
             })
 
 let rec split n cards =
@@ -224,10 +233,16 @@ let move t ~from ~cards:count ~onto =
     | (Stock | Waste | Foundation _), _ ->
         left
   in
+  let drawn =
+    match from with
+    | Waste -> Int.max 0 (t.drawn - count)
+    | Stock | Foundation _ | Tableau _ -> t.drawn
+  in
   Ok
     {
       t with
       piles = t.piles |> Piles.add from left |> Piles.add onto (taken @ target);
+      drawn;
     }
 
 let play t = function
