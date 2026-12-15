@@ -12,8 +12,10 @@ card is on the four foundations, built up in suit from the ace.
 Every deal has a number, and the same number is always the same deal.
 
 A card is dragged, or double-clicked to where it goes, and what no card left
-needs goes up to the foundations by itself. Every move can be undone. Cards glide where they go and turn over on the
-way, each kind of move has its sound, and a won game fans its cards out. The
+needs goes up to the foundations by itself. Every move can be undone. Cards
+glide where they go and turn over on the way, each kind of move has its
+sound, and a won game's cards bounce away across the table, leaving their
+trails. The
 table and the cards' backs are a skin, and the faces a deck, both chosen in
 Game ▸ Looks….
 

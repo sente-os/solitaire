@@ -111,13 +111,14 @@ let card ~(size : Drawing.size) ~(skin : Skin.t) ~(deck : Deck.t)
 
 (* The skin's cover, its seamless texture laid in squares so many ems a side
    from the frame's corner, cut at its edges; the panel's colour for Plain,
-   and while it is read. *)
+   and while it is read. [within] covers that part of it alone. *)
 let tile = 36.
 
-let table ~(size : Drawing.size) ~(skin : Skin.t) (frame : Drawing.rect) :
-    _ Drawing.t list =
+let table ~(size : Drawing.size) ~(skin : Skin.t) ?within (frame : Drawing.rect)
+    : _ Drawing.t list =
+  let shown : Drawing.rect = Option.value within ~default:frame in
   let side = Float.round (size.em *. tile) in
-  let plain = [ Drawing.fill Panel (Drawing.rounded ~radius:0. frame) ] in
+  let plain = [ Drawing.fill Panel (Drawing.rounded ~radius:0. shown) ] in
   match Option.bind skin.table (size.read ~height:side) with
   | None -> plain
   | Some cover ->
@@ -132,22 +133,27 @@ let table ~(size : Drawing.size) ~(skin : Skin.t) (frame : Drawing.rect) :
             (fun column ->
               let left = frame.left +. (Float.of_int column *. side)
               and top = frame.top +. (Float.of_int row *. side) in
-              let right = Float.min frame.right (left +. side)
-              and bottom = Float.min frame.bottom (top +. side) in
+              let from_left = Float.max shown.left left
+              and from_top = Float.max shown.top top
+              and right = Float.min shown.right (left +. side)
+              and bottom = Float.min shown.bottom (top +. side) in
               (* A square cut by the frame shows its own corner, not its
                  middle, so it meets the next. *)
               let part : Drawing.rect =
                 {
-                  left = 0.;
-                  top = 0.;
+                  left = cover.width *. (from_left -. left) /. side;
+                  top = cover.height *. (from_top -. top) /. side;
                   right = cover.width *. (right -. left) /. side;
                   bottom = cover.height *. (bottom -. top) /. side;
                 }
               in
-              if right > left && bottom > top then
+              if right > from_left && bottom > from_top then
                 Some
                   (Drawing.Shape
-                     (Image (cover, part, { left; top; right; bottom })))
+                     (Image
+                        ( cover,
+                          part,
+                          { left = from_left; top = from_top; right; bottom } )))
               else None)
             (List.init across Fun.id))
         (List.init down Fun.id)

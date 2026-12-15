@@ -1,7 +1,7 @@
 (** How cards go from one layout of a table to the next: each card that moved
     glides from where it was to where it is, eased, and a card turned over turns
-    on its way; and how a won table is shown off. The window draws {!at} for as
-    long as a motion lasts. *)
+    on its way; and how the cards of a won table bounce away. The window draws
+    {!at} for as long as a motion lasts. *)
 
 type card = {
   placed : Game.Table.placed;  (** The face it shows now. *)
@@ -42,6 +42,16 @@ val ease : float -> float
 val smooth : float -> float
 (** As {!ease}, but setting off slowly too, as a card dealt does. *)
 
-val fanned : Layout.t -> width:float -> height:float -> gap:float -> Layout.t
-(** A won table shown off: each suit in a row of its own, ace to king, fanned
-    across a window of that size. *)
+type stamp = {
+  time : float;
+  placed : Game.Table.placed option;
+  rect : Layout.rect;
+}
+(** A card drawn for good at [time], in seconds, over what was drawn before it:
+    [None] is the empty place the last card of a pile leaves. *)
+
+val cascade : Layout.t -> width:float -> height:float -> seed:int -> stamp list
+(** A won table's cards, setting off one after another, the kings first, to fall
+    and bounce along the bottom of a window of that size until they are out of
+    it: every place each is drawn at, in the order of time, which leaves its
+    trail. The same [seed] is the same cascade. *)

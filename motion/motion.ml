@@ -126,38 +126,86 @@ let at t progress =
       (fun way -> place ~ease:t.ease way progress)
       (turning @ waiting @ going)
 
-let fanned (layout : Layout.t) ~width ~height ~gap : Layout.t =
-  let row : Card.suit -> float = function
-    | Spades -> 0.
-    | Hearts -> 1.
-    | Clubs -> 2.
-    | Diamonds -> 3.
-  in
+type stamp = {
+  time : float;
+  placed : Game.Table.placed option;
+  rect : Layout.rect;
+}
+
+(* How often a card in the air is drawn, and how long after one card the next
+   sets off. *)
+let frame = 1. /. 60.
+let between_cards = 0.25
+
+(* A card's fall, in its heights and widths a second: from the foundations to
+   the window's edge in less than a second. *)
+let gravity = 11.
+let least_speed = 1.8
+let most_speed = 5.5
+
+(* The part of its speed a card keeps as it bounces. *)
+let bounce = 0.82
+
+let cascade (layout : Layout.t) ~width ~height ~seed =
+  let random = Random.State.make [| seed |] in
   let w = layout.card_width and h = layout.card_height in
-  let across = Float.max 0. (width -. (2. *. gap) -. w) /. 12. in
-  let rows = 4. in
-  let down =
-    Float.min (h +. gap)
-      (Float.max 0. (height -. (2. *. gap) -. h) /. (rows -. 1.))
-  in
-  let top0 = Float.round ((height -. (h +. (down *. (rows -. 1.)))) /. 2.) in
-  let cards =
-    List.map
-      (fun (c : Layout.card) ->
-        let card = c.placed.card in
-        let left =
-          Float.round
-            (gap +. (across *. Float.of_int (Card.rank_to_int card.rank - 1)))
-        and top = Float.round (top0 +. (down *. row card.suit)) in
-        { c with rect = { left; top; right = left +. w; bottom = top +. h } })
+  (* Every top card first, from the left, then those that were under them. *)
+  let order =
+    List.stable_sort
+      (fun (a : Layout.card) (b : Layout.card) ->
+        match Int.compare a.above b.above with
+        | 0 -> Float.compare a.rect.left b.rect.left
+        | different -> different)
       layout.cards
   in
-  (* Row by row, ace first, so a king lies over its queen. *)
-  let order (c : Layout.card) =
-    (Float.to_int (row c.placed.card.suit) * 13)
-    + Card.rank_to_int c.placed.card.rank
+  let flight starts (card : Layout.card) =
+    let speed =
+      w *. (least_speed +. Random.State.float random (most_speed -. least_speed))
+    in
+    let across = if Random.State.bool random then speed else -.speed in
+    let rec fly n x y down stamps =
+      if x +. w < 0. || x > width then stamps
+      else
+        let left = Float.round x and top = Float.round y in
+        let rect : Layout.rect =
+          { left; top; right = left +. w; bottom = top +. h }
+        in
+        let stamp =
+          {
+            time = starts +. (Float.of_int n *. frame);
+            placed = Some card.placed;
+            rect;
+          }
+        in
+        let down = down +. (gravity *. h *. frame) in
+        let y = y +. (down *. frame) in
+        let y, down =
+          if y +. h > height && down > 0. then (height -. h, -.down *. bounce)
+          else (y, down)
+        in
+        fly (n + 1) (x +. (across *. frame)) y down (stamp :: stamps)
+    in
+    let up = h *. Random.State.float random 2. in
+    List.rev (fly 0 card.rect.left card.rect.top (-.up) [])
   in
-  {
-    layout with
-    cards = List.sort (fun a b -> Int.compare (order a) (order b)) cards;
-  }
+  (* What a card leaves behind as it sets off: the one it lay on. *)
+  let left_behind starts (card : Layout.card) =
+    let under =
+      List.find_opt
+        (fun (c : Layout.card) ->
+          Game.Pile.equal c.pile card.pile && c.above = card.above + 1)
+        layout.cards
+    in
+    {
+      time = starts;
+      placed = Option.map (fun (c : Layout.card) -> c.placed) under;
+      rect = card.rect;
+    }
+  in
+  List.mapi
+    (fun i card ->
+      let starts = Float.of_int i *. between_cards in
+      left_behind starts card :: flight starts card)
+    order
+  |> List.concat
+  |> List.stable_sort (fun a b -> Float.compare a.time b.time)

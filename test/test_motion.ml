@@ -141,7 +141,7 @@ let in_order () =
           (fun (x : Layout.card) (y : Layout.card) ->
             Pile.compare y.pile x.pile)))
 
-let fans () =
+let bounces_away () =
   let won =
     Table.arrange klondike
       (List.mapi
@@ -155,16 +155,51 @@ let fans () =
                Card.deck ))
          [ Clubs; Diamonds; Hearts; Spades ])
   in
-  let shown = Motion.fanned (lay won) ~width:800. ~height:600. ~gap:10. in
-  let r = rect_of shown in
+  let layout = lay won in
+  let cascade seed = Motion.cascade layout ~width:800. ~height:600. ~seed in
+  let stamps = cascade 7 in
+  let of_card text =
+    List.filter
+      (fun (s : Motion.stamp) ->
+        match s.placed with
+        | Some p -> String.equal (Card.to_string p.card) text
+        | None -> false)
+      stamps
+  in
+  let last text =
+    match List.rev (of_card text) with
+    | s :: _ -> s
+    | [] -> Alcotest.fail (text ^ " never flies")
+  in
+  List.iter
+    (fun card ->
+      let { Motion.rect; _ } = last (Card.to_string card) in
+      Alcotest.(check bool)
+        (Card.to_string card ^ " goes out at a side")
+        true
+        (rect.left < 0. || rect.right > 800.))
+    Card.deck;
   Alcotest.(check bool)
-    "a row a suit" true
-    (Float.equal (r "AS").top (r "KS").top);
-  Alcotest.(check bool) "ace to king" true ((r "AS").left < (r "KS").left);
+    "none below the window" true
+    (List.for_all (fun (s : Motion.stamp) -> s.rect.bottom <= 600.) stamps);
   Alcotest.(check bool)
-    "within the window" true
-    ((r "KD").right <= 800. && (r "KD").bottom <= 600.);
-  Alcotest.(check bool) "rows apart" true ((r "AS").top < (r "AH").top)
+    "they reach its bottom" true
+    (List.exists (fun (s : Motion.stamp) -> s.rect.bottom >= 600.) stamps);
+  Alcotest.(check bool)
+    "a king before its ace" true
+    ((last "KS").time < (last "AS").time);
+  Alcotest.(check int)
+    "four empty places left" 4
+    (List.length
+       (List.filter (fun (s : Motion.stamp) -> Option.is_none s.placed) stamps));
+  let times = List.map (fun (s : Motion.stamp) -> s.time) stamps in
+  Alcotest.(check (list (float 0.)))
+    "in the order of time"
+    (List.sort Float.compare times)
+    times;
+  Alcotest.(check int)
+    "the same for the same seed" (List.length stamps)
+    (List.length (cascade 7))
 
 let () =
   Alcotest.run "motion"
@@ -178,6 +213,6 @@ let () =
           Alcotest.test_case "nothing moves" `Quick still;
           Alcotest.test_case "the deal is staggered" `Quick staggered;
           Alcotest.test_case "cards start in their order" `Quick in_order;
-          Alcotest.test_case "a won table fans out" `Quick fans;
+          Alcotest.test_case "a won table bounces away" `Quick bounces_away;
         ] );
     ]

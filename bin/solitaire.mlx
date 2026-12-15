@@ -29,16 +29,13 @@ type drag = {
   at : Layout.point;
 }
 
-(* What the table shows: its cards where they lie, or, won, fanned out. *)
-type scene = Laid of Table.t | Fanned of Table.t
-
-(* One motion of the table's, from a scene to the next: how long it takes,
+(* One motion of the table's, from how it lay to the next: how long it takes,
    how far apart its cards start, the cards held as it starts, whether the
    cards it gains come from the stock, whether they come in the order a
    dealer deals them, and the sound it begins with. *)
 type step = {
-  before : scene;
-  after : scene;
+  before : Table.t;
+  after : Table.t;
   seconds : float;
   stagger : float;
   held : Layout.card list;
@@ -47,7 +44,17 @@ type step = {
   sound : Sound.t option;
 }
 
-type running = { step : step; started : Mtime.t; rest : step list }
+(* A won table's cards bouncing away in a window of that size, whose trails
+   stay until something is dealt or undone, or its size changes. *)
+type cascade = {
+  width : float;
+  height : float;
+  stamps : Motion.stamp list;
+  lasts : float;
+}
+
+type motion = Step of step | Cascade of cascade
+type running = { motion : motion; started : Mtime.t; rest : motion list }
 
 let frame = Mtime.Span.(16 * ms)
 
@@ -106,12 +113,17 @@ let solitaire ~clock () =
   let motion, set_motion = R.create_signal None in
   let elapsed, set_elapsed = R.create_signal 0. in
   let ticking = ref false in
-  let begin_step step rest =
-    if R.get sounds_on then Option.iter Sound.play step.sound;
+  (* The cards that bounced away, once they have. *)
+  let trails, set_trails = R.create_signal None in
+  let begin_motion motion rest =
+    let sound = match motion with Step s -> s.sound | Cascade _ -> Some won in
+    if R.get sounds_on then Option.iter Sound.play sound;
     R.batch (fun () ->
         R.set set_elapsed 0.;
+        R.set set_trails
+          (match motion with Step _ -> None | Cascade c -> Some c);
         R.set set_motion
-          (Some { step; started = Eio.Time.Mono.now clock; rest }))
+          (Some { motion; started = Eio.Time.Mono.now clock; rest }))
   in
   let rec tick () =
     Eio.Time.Mono.sleep_span clock frame;
@@ -123,17 +135,20 @@ let solitaire ~clock () =
             (Mtime.span r.started (Eio.Time.Mono.now clock))
           /. 1e9
         in
-        (if seconds < r.step.seconds then R.set set_elapsed seconds
+        let lasts =
+          match r.motion with Step s -> s.seconds | Cascade c -> c.lasts
+        in
+        (if seconds < lasts then R.set set_elapsed seconds
          else
            match r.rest with
-           | next :: rest -> begin_step next rest
+           | next :: rest -> begin_motion next rest
            | [] -> R.set set_motion None);
         tick ()
   in
   let animate = function
     | [] -> R.set set_motion None
-    | step :: rest ->
-        begin_step step rest;
+    | motion :: rest ->
+        begin_motion motion rest;
         if not !ticking then (
           ticking := true;
           App.fork tick)
@@ -141,14 +156,24 @@ let solitaire ~clock () =
   let still () = R.set set_motion None in
   let step ?(seconds = 0.2) ?(stagger = 0.) ?(held = []) ?(from_stock = false)
       ?(dealt = false) ?sound before after =
-    { before; after; seconds; stagger; held; from_stock; dealt; sound }
+    Step { before; after; seconds; stagger; held; from_stock; dealt; sound }
   in
-  (* A won table, once its last card is up, fans out. *)
+  (* A won table's cards bounce away, once the last is up: differently for
+     each deal. *)
   let finale table =
     if Table.won table then
-      [
-        step ~seconds:1.6 ~stagger:0.012 ~sound:won (Laid table) (Fanned table);
-      ]
+      let width, height, gap = !size in
+      let layout =
+        Layout.make ~aspect:(deck ()).aspect table ~width ~height ~gap
+      in
+      let seed = (R.get number :> int) in
+      let stamps = Motion.cascade layout ~width ~height ~seed in
+      let lasts =
+        List.fold_left
+          (fun last (s : Motion.stamp) -> Float.max last s.time)
+          0. stamps
+      in
+      [ Cascade { width; height; stamps; lasts } ]
     else []
   in
   (* Each card no card left needs, going up one at a time from [table]: the
@@ -158,8 +183,7 @@ let solitaire ~clock () =
     let steps, last =
       List.fold_left
         (fun (steps, before) after ->
-          ( step ~seconds:0.16 ~sound:up (Laid before) (Laid after) :: steps,
-            after ))
+          (step ~seconds:0.16 ~sound:up before after :: steps, after))
         ([], table) drops
     in
     (List.rev steps, last)
@@ -175,8 +199,8 @@ let solitaire ~clock () =
         R.set set_drag None);
     animate
       (step ~seconds:2.4 ~stagger:0.03 ~from_stock:true ~dealt:true ~sound:dealt
-         (Laid (Table.arrange (rules ()) []))
-         (Laid table)
+         (Table.arrange (rules ()) [])
+         table
       :: ups)
   in
   let play ?(held = []) move =
@@ -191,16 +215,13 @@ let solitaire ~clock () =
           | Move { onto = Foundation _; _ } -> up
           | Move { onto = Stock | Waste | Tableau _; _ } -> placed
         in
-        animate
-          ((step ~held ~sound (Laid h.now) (Laid table) :: ups) @ finale last)
+        animate ((step ~held ~sound h.now table :: ups) @ finale last)
     | Error _ ->
         (* Cards let go where they cannot lie go back. *)
         if not (List.is_empty held) then
-          animate [ step ~seconds:0.16 ~held (Laid h.now) (Laid h.now) ]
+          animate [ step ~seconds:0.16 ~held h.now h.now ]
   in
-  let go_to before after =
-    animate [ step ~seconds:0.14 (Laid before) (Laid after) ]
-  in
+  let go_to before after = animate [ step ~seconds:0.14 before after ] in
   let undo () =
     let h = R.get history in
     match h.past with
@@ -295,8 +316,7 @@ let solitaire ~clock () =
                       play ~held (Move { from = d.from; cards = d.cards; onto })
                   | Some _ | None ->
                       let h = R.get history in
-                      animate
-                        [ step ~seconds:0.16 ~held (Laid h.now) (Laid h.now) ])
+                      animate [ step ~seconds:0.16 ~held h.now h.now ])
               | _ -> ())
             (R.get drag)
       | Secondary_pressed | Scrolled _ -> ()
@@ -306,25 +326,20 @@ let solitaire ~clock () =
     let drag = R.get drag in
     let motion = R.get motion in
     let elapsed = R.get elapsed in
+    let trails = R.get trails in
     fun ({ width; height; em; _ } as s : Drawing.size) : unit Drawing.t list ->
       let gap = Float.round (em *. 0.8) in
       size := (width, height, gap);
       let skin = skin () in
       let deck = deck () in
       let aspect = deck.aspect in
-      let message = Float.round (em *. 4.) in
-      let lay ?lifted = function
-        | Laid t -> Layout.make ?lifted ~aspect t ~width ~height ~gap
-        | Fanned t ->
-            Motion.fanned
-              (Layout.make ~aspect t ~width ~height ~gap)
-              ~width ~height:(height -. message) ~gap
+      let lay ?lifted table =
+        Layout.make ?lifted ~aspect table ~width ~height ~gap
       in
       let lifted = Option.map (fun (d : drag) -> (d.from, d.cards)) drag in
-      let resting = if Table.won table then Fanned table else Laid table in
       let scene, (cards : Motion.card list) =
         match motion with
-        | Some { step; _ } ->
+        | Some { motion = Step step; _ } ->
             let before = lay step.before and after = lay ?lifted step.after in
             let from =
               if step.from_stock then List.assoc_opt Pile.Stock after.piles
@@ -339,31 +354,25 @@ let solitaire ~clock () =
                   before after
             in
             (step.after, Motion.at m (Float.min 1. (elapsed /. step.seconds)))
-        | None ->
-            ( resting,
+        | Some { motion = Cascade _; _ } | None ->
+            ( table,
               List.map
                 (fun (c : Layout.card) ->
                   { Motion.placed = c.placed; rect = c.rect; turned = 1. })
-                (lay ?lifted resting).cards )
+                (lay ?lifted table).cards )
       in
       let felt =
         Art.table ~size:s ~skin
           { left = 0.; top = 0.; right = width; bottom = height }
       in
-      let places =
-        match scene with
-        | Fanned _ -> []
-        | Laid _ ->
-            List.map
-              (fun (_, r) ->
-                let frame = Art.rect r in
-                Drawing.stroke
-                  (Faded (Document, 0.35))
-                  ~width:1.
-                  (Drawing.rounded ~radius:(Art.radius frame)
-                     (Art.inset frame 0.5)))
-              (lay scene).piles
+      let place r =
+        let frame = Art.rect r in
+        Drawing.stroke
+          (Faded (Document, 0.35))
+          ~width:1.
+          (Drawing.rounded ~radius:(Art.radius frame) (Art.inset frame 0.5))
       in
+      let places = List.map (fun (_, r) -> place r) (lay scene).piles in
       let card (c : Motion.card) =
         let frame = Art.rect c.rect in
         if c.turned >= 1. then Art.card ~size:s ~skin ~deck c.placed frame
@@ -389,20 +398,58 @@ let solitaire ~clock () =
               (dragged d)
         | None -> []
       in
-      let won =
-        match (motion, resting) with
-        | None, Fanned _ ->
-            [
-              Drawing.text ~align:Center ~bold:true Document ~size:(em *. 1.6)
-                { x = width /. 2.; y = height -. (em *. 2.2) }
-                "Won";
-              Drawing.text ~align:Center Document ~size:em
-                { x = width /. 2.; y = height -. (em *. 0.8) }
-                "Alt+N deals another";
-            ]
-        | Some _, _ | None, Laid _ -> []
+      (* Each card where it has been, over those before it. *)
+      let stamp ({ placed; rect; _ } : Motion.stamp) =
+        let frame = Art.rect rect in
+        match placed with
+        | Some placed -> Art.card ~size:s ~skin ~deck placed frame
+        | None ->
+            Art.table ~size:s ~skin ~within:frame
+              { left = 0.; top = 0.; right = width; bottom = height }
+            @ [ place rect ]
       in
-      felt @ places @ List.concat_map card cards @ in_hand @ won
+      let bounced =
+        match trails with
+        | Some c when Float.equal c.width width && Float.equal c.height height
+          ->
+            let now =
+              match motion with Some _ -> elapsed | None -> Float.infinity
+            in
+            List.to_seq c.stamps
+            |> Seq.take_while (fun (stamp : Motion.stamp) -> stamp.time <= now)
+            |> Seq.concat_map (fun s -> List.to_seq (stamp s))
+            |> List.of_seq
+        | Some _ | None -> []
+      in
+      (* On a plate of its own, as it lies over the trails. *)
+      let won =
+        if Table.won table && Option.is_none motion then
+          let middle = width /. 2. and top = (height /. 2.) -. (em *. 2.5) in
+          let plate : Drawing.rect =
+            {
+              left = Float.round (middle -. (em *. 9.));
+              top = Float.round top;
+              right = Float.round (middle +. (em *. 9.));
+              bottom = Float.round (top +. (em *. 5.));
+            }
+          in
+          let shape = Drawing.rounded ~radius:(Float.round (em *. 0.6)) in
+          [
+            Drawing.fill Panel (shape plate);
+            Drawing.stroke
+              (Faded (Panel_text, 0.45))
+              ~width:1.
+              (shape (Art.inset plate 0.5));
+            Drawing.text ~align:Center ~bold:true Panel_text ~size:(em *. 1.6)
+              { x = middle; y = top +. (em *. 1.8) }
+              "You won";
+            Drawing.text ~align:Center Panel_text ~size:em
+              { x = middle; y = top +. (em *. 3.6) }
+              "Alt+N deals another";
+          ]
+        else []
+      in
+      felt @ places @ List.concat_map card cards @ bounced @ in_hand @ won
   in
   let set_draw_three on =
     (match keep_draw_three on with
