@@ -78,6 +78,28 @@ let dealing (layout : Layout.t) =
     | 0 -> Int.compare column_a column_b
     | order -> order
 
+(* What a won game says, on a plate of its own over the cards' trails. *)
+let won_plate ~on_new_game =
+  let plate ({ width; height; em; _ } : Drawing.size) =
+    let frame : Drawing.rect =
+      { left = 0.; top = 0.; right = width; bottom = height }
+    in
+    let shape = Drawing.rounded ~radius:(Float.round (em *. 0.6)) in
+    [
+      Drawing.fill Panel (shape frame);
+      Drawing.stroke
+        (Faded (Panel_text, 0.45))
+        ~width:1.
+        (shape (Art.inset frame 0.5));
+    ]
+  in
+  <Backdrop draw=plate>
+    <Column margin=Window_spacing>
+      <Frame width=(At_least 11.)><Title align=Center>"You won"</Title></Frame>
+      <Button default=true on_click=on_new_game>"New game"</Button>
+    </Column>
+  </Backdrop>
+
 let solitaire ~clock () =
   let draw_three, keep_draw_three = Setting.flag "Draw three" ~default:false in
   let sounds_on, keep_sounds = Setting.flag "Sounds" ~default:true in
@@ -421,35 +443,7 @@ let solitaire ~clock () =
             |> List.of_seq
         | Some _ | None -> []
       in
-      (* On a plate of its own, as it lies over the trails. *)
-      let won =
-        if Table.won table && Option.is_none motion then
-          let middle = width /. 2. and top = (height /. 2.) -. (em *. 2.5) in
-          let plate : Drawing.rect =
-            {
-              left = Float.round (middle -. (em *. 9.));
-              top = Float.round top;
-              right = Float.round (middle +. (em *. 9.));
-              bottom = Float.round (top +. (em *. 5.));
-            }
-          in
-          let shape = Drawing.rounded ~radius:(Float.round (em *. 0.6)) in
-          [
-            Drawing.fill Panel (shape plate);
-            Drawing.stroke
-              (Faded (Panel_text, 0.45))
-              ~width:1.
-              (shape (Art.inset plate 0.5));
-            Drawing.text ~align:Center ~bold:true Panel_text ~size:(em *. 1.6)
-              { x = middle; y = top +. (em *. 1.8) }
-              "You won";
-            Drawing.text ~align:Center Panel_text ~size:em
-              { x = middle; y = top +. (em *. 3.6) }
-              "Alt+N deals another";
-          ]
-        else []
-      in
-      felt @ places @ List.concat_map card cards @ bounced @ in_hand @ won
+      felt @ places @ List.concat_map card cards @ bounced @ in_hand
   in
   let set_draw_three on =
     (match keep_draw_three on with
@@ -525,8 +519,17 @@ let solitaire ~clock () =
     margin=No_spacing
     menus=[ game_menu; edit_menu ]
     on_close=App.quit>
-    <Canvas width=40. height=(fun _ -> 30.) grows=Both draw=(draw ()) on_pointer
-    />
+    <Frame width=(At_least 40.) height=(At_least 30.)>
+      <Backdrop draw=(draw ()) on_pointer>
+        <Frame align=Center valign=Middle>
+          <Show
+            when_=(Table.won (R.get history).now
+                  && Option.is_none (R.get motion))>
+            (fun () -> won_plate ~on_new_game:(fun () -> deal (new_number ())))
+          </Show>
+        </Frame>
+      </Backdrop>
+    </Frame>
   </Window>
 
 let () =
