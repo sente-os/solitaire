@@ -109,6 +109,15 @@ let card ~(size : Drawing.size) ~(skin : Skin.t) ~(deck : Deck.t)
             edge frame;
           ])
 
+(* Has every picture of a card so high read, and kept for as long as it is asked
+   at each drawing: one read only as its card turns over would come a frame or
+   two late. *)
+let keep_cards ~(size : Drawing.size) ~(skin : Skin.t) ~(deck : Deck.t) ~height
+    =
+  let keep file = ignore (size.read ~height file : Drawing.picture option) in
+  Option.iter keep skin.back;
+  List.iter (fun card -> keep (Deck.face deck card)) Card.deck
+
 (* The skin's cover, its seamless texture laid in squares so many ems a side
    from the frame's corner, cut at its edges; the panel's colour for Plain,
    and while it is read. [within] covers that part of it alone. *)

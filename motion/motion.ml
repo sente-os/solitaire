@@ -34,6 +34,35 @@ let ease p = 1. -. ((1. -. p) ** 3.)
 let smooth p =
   if p < 0.5 then 4. *. p *. p *. p else 1. -. ((((-2. *. p) +. 2.) ** 3.) /. 2.)
 
+(* Cards turned face down together, as the waste back into the stock, lie as
+   they lay until they are over, so that the one seen on top stays there. Once
+   over, they look alike. *)
+let as_they_lay (before : Layout.t) ways =
+  let turned_down ((c : Layout.card), first, _) =
+    match (first.Table.face, c.placed.face) with
+    | Up, Down -> true
+    | Up, Up | Down, Up | Down, Down -> false
+  in
+  let place ((c : Layout.card), _, _) =
+    List.find_index
+      (fun (b : Layout.card) -> Card.equal b.placed.card c.placed.card)
+      before.cards
+  in
+  let lay =
+    List.stable_sort
+      (fun a b -> Option.compare Int.compare (place a) (place b))
+      (List.filter turned_down ways)
+  in
+  let _, ways =
+    List.fold_left_map
+      (fun lay way ->
+        match lay with
+        | next :: rest when turned_down way -> (rest, next)
+        | _ -> (lay, way))
+      lay ways
+  in
+  ways
+
 let between ?(held = []) ?from ?(stagger = 0.) ?order ?(ease = ease)
     (before : Layout.t) (after : Layout.t) =
   let ways =
@@ -56,7 +85,7 @@ let between ?(held = []) ?from ?(stagger = 0.) ?order ?(ease = ease)
   let ways =
     match order with
     | Some order -> List.stable_sort (fun (a, _, _) (b, _, _) -> order a b) ways
-    | None -> ways
+    | None -> as_they_lay before ways
   in
   let moves (c : Layout.card) first start =
     (not (same_rect start c.rect)) || not (same_face first c.placed)
@@ -105,8 +134,12 @@ let along (a : Layout.rect) (b : Layout.rect) p : Layout.rect =
     bottom = mix a.bottom b.bottom;
   }
 
+(* How much of its time a card has had, from 0 to 1. *)
+let part way progress =
+  clamp ((progress -. way.begins) /. (way.ends -. way.begins))
+
 let place ~ease way progress =
-  let p = clamp ((progress -. way.begins) /. (way.ends -. way.begins)) in
+  let p = part way progress in
   let rect = along way.start way.finish (ease p) in
   if same_face way.first way.last then { placed = way.last; rect; turned = 1. }
   else if p < 0.5 then { placed = way.first; rect; turned = 1. -. (2. *. p) }
@@ -121,10 +154,18 @@ let at t progress =
   let waiting, going =
     List.partition (fun way -> progress <= way.begins) gliding
   in
+  (* Cards set off from the top of their pile, the first over the next, and
+     land on one another, the last over the one before. *)
+  let leaving, landing =
+    List.partition (fun way -> part way progress < 0.5) going
+  in
+  let leaving =
+    List.stable_sort (fun a b -> Float.compare b.begins a.begins) leaving
+  in
   t.still
   @ List.map
       (fun way -> place ~ease:t.ease way progress)
-      (turning @ waiting @ going)
+      (turning @ waiting @ landing @ leaving)
 
 type stamp = {
   time : float;

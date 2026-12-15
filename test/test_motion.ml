@@ -46,6 +46,24 @@ let after =
   | Ok t -> t
   | Error e -> Alcotest.fail (Table.error_to_string e)
 
+(* The waste turned back into the stock shows its top card until it is over,
+   not the one that is to be the stock's top. *)
+let turns_back () =
+  let drawn =
+    Table.arrange klondike [ (Waste, [ up "8D"; up "4C"; up "AD" ]) ]
+  in
+  match Table.play drawn Draw with
+  | Error e -> Alcotest.fail (Table.error_to_string e)
+  | Ok restacked ->
+      let m = Motion.between (lay drawn) (lay restacked) in
+      let top p =
+        match List.rev (Motion.at m p) with
+        | c :: _ -> Card.to_string c.placed.card
+        | [] -> Alcotest.fail "nothing is drawn"
+      in
+      Alcotest.(check string) "at first" "AD" (top 0.);
+      Alcotest.(check string) "as it turns" "AD" (top 0.4)
+
 let glides () =
   let a = lay before and b = lay after in
   let m = Motion.between a b in
@@ -141,6 +159,23 @@ let in_order () =
           (fun (x : Layout.card) (y : Layout.card) ->
             Pile.compare y.pile x.pile)))
 
+(* Cards leave the top of the pile they are dealt from: the first off is over
+   the next until it is well away, and under it where they land. *)
+let off_the_top () =
+  let pile =
+    lay (Table.arrange klondike [ (Tableau 1, [ down "5H"; up "4S" ]) ])
+  in
+  let empty = lay (Table.arrange klondike []) in
+  let from = { Layout.left = 0.; top = 0.; right = 80.; bottom = 120. } in
+  let m = Motion.between ~from ~stagger:0.1 empty pile in
+  let drawn p =
+    List.map
+      (fun (c : Motion.card) -> Card.to_string c.placed.card)
+      (Motion.at m p)
+  in
+  Alcotest.(check (list string)) "leaving" [ "4S"; "5H" ] (drawn 0.2);
+  Alcotest.(check (list string)) "landing" [ "5H"; "4S" ] (drawn 0.9)
+
 let bounces_away () =
   let won =
     Table.arrange klondike
@@ -208,11 +243,13 @@ let () =
         [
           Alcotest.test_case "a card glides" `Quick glides;
           Alcotest.test_case "a card turns over" `Quick turns;
+          Alcotest.test_case "the waste turns back" `Quick turns_back;
           Alcotest.test_case "moving cards over still ones" `Quick
             moving_over_still;
           Alcotest.test_case "nothing moves" `Quick still;
           Alcotest.test_case "the deal is staggered" `Quick staggered;
           Alcotest.test_case "cards start in their order" `Quick in_order;
+          Alcotest.test_case "dealt off the top" `Quick off_the_top;
           Alcotest.test_case "a won table bounces away" `Quick bounces_away;
         ] );
     ]

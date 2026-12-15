@@ -15,8 +15,8 @@ A card is dragged, or double-clicked to where it goes, and what no card left
 needs goes up to the foundations by itself. Every move can be undone. Cards
 glide where they go and turn over on the way, each kind of move has its
 sound, and a won game's cards bounce away across the table, leaving their
-trails. The
-table and the cards' backs are a skin, and the faces a deck, both chosen in
+trails, before it says how long the game took and in how many moves. The table
+and the cards' backs are a skin, and the faces a deck, both chosen in
 Game ▸ Looks….
 
 The cards are Dmitry Fomin's English pattern, Heratexx's four-colour deck,

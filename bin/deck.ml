@@ -30,3 +30,8 @@ let named ~folder name =
 
 let face deck (card : Game.Card.t) =
   Filename.concat deck.folder (Game.Card.to_string card ^ ".png")
+
+(* scripts/fans.sh's: the fan's first ace to its fourth, each where it lies in
+   the fan. *)
+let ace_in_fan deck n =
+  Filename.concat deck.folder (Printf.sprintf "fan-%d.png" n)

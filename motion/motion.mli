@@ -25,7 +25,8 @@ val between :
     let go, starts where it is there. A card that is in the second layout alone
     comes from [from], face down, or appears where it is. Each card that moves
     starts [stagger] of the motion after the one before, 0 unless given, in the
-    second layout's order. *)
+    second layout's order, but for cards turned face down together, which keep
+    the first's. *)
 
 val moves : t -> bool
 (** Whether any card moves or turns. *)
@@ -33,7 +34,7 @@ val moves : t -> bool
 val at : t -> float -> card list
 (** The cards as they are drawn when that much of the motion, from 0 to 1, has
     passed: those still first, in the second layout's order, and those moving
-    over them. *)
+    over them, each set off over those after it and landing under them. *)
 
 val ease : float -> float
 (** How far a card has gone when that much of its time has passed: fast, then

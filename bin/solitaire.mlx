@@ -53,10 +53,17 @@ type cascade = {
   lasts : float;
 }
 
-type motion = Step of step | Cascade of cascade
+type motion =
+  | Step of step
+  | Cascade of cascade
+  | Ace of int  (** The won plate's aces, laid on it so far. *)
+
 type running = { motion : motion; started : Mtime.t; rest : motion list }
 
 let frame = Mtime.Span.(16 * ms)
+
+(* The time from one of the won plate's aces to the next. *)
+let between_aces = 0.16
 
 (* The order a dealer deals the tableau: a card to each column still short,
    row by row, left to right; the rest as they lie. *)
@@ -78,27 +85,72 @@ let dealing (layout : Layout.t) =
     | 0 -> Int.compare column_a column_b
     | order -> order
 
-(* What a won game says, on a plate of its own over the cards' trails. *)
-let won_plate ~on_new_game =
-  let plate ({ width; height; em; _ } : Drawing.size) =
-    let frame : Drawing.rect =
-      { left = 0.; top = 0.; right = width; bottom = height }
-    in
-    let shape = Drawing.rounded ~radius:(Float.round (em *. 0.6)) in
-    [
-      Drawing.fill Panel (shape frame);
-      Drawing.stroke
-        (Faded (Panel_text, 0.45))
-        ~width:1.
-        (shape (Art.inset frame 0.5));
-    ]
+(* A won game's plate in the middle of the window, over the cards' trails, in
+   ems: its size, how far its aces stand out of it, and what is under its
+   button. *)
+let plate_width = 25.
+let plate_height = 18.5
+let aces_above = 4.5
+let under_button = 1.8
+
+(* The plate, the colours of a card table's whatever the skin, so that it
+   stands out of the trails; so many of the deck's four aces, fanned; and what
+   the game took. *)
+let won_plate ~(size : Drawing.size) ~(deck : Deck.t) ~aces ~won_in ~moves =
+  let em = size.em in
+  let rgb red green blue : Drawing.color = Rgb (Color.rgb ~red ~green ~blue) in
+  let cloth = rgb 15 61 42
+  and gold = rgb 240 196 92
+  and ivory = rgb 246 239 219 in
+  let middle = Float.round (size.width /. 2.) in
+  let ems n = Float.round (em *. n) in
+  let top =
+    Float.round ((size.height -. ems (plate_height -. aces_above)) /. 2.)
   in
-  <Backdrop draw=plate>
-    <Column margin=Window_spacing>
-      <Frame width=(At_least 11.)><Title align=Center>"You won"</Title></Frame>
-      <Button default=true on_click=on_new_game>"New game"</Button>
-    </Column>
-  </Backdrop>
+  let plate : Drawing.rect =
+    {
+      left = middle -. ems (plate_width /. 2.);
+      top;
+      right = middle +. ems (plate_width /. 2.);
+      bottom = top +. ems plate_height;
+    }
+  in
+  let shape by =
+    Drawing.rounded ~radius:(Float.max 2. (ems 1. -. by)) (Art.inset plate by)
+  in
+  let text ?(bold = false) colour ~size ~down words =
+    Drawing.text ~align:Center ~bold colour ~size:(em *. size)
+      { x = middle; y = top +. (em *. down) }
+      words
+  in
+  let fan =
+    List.filter_map
+      (fun n ->
+        let height = ems 11. in
+        Option.map
+          (fun (picture : Drawing.picture) ->
+            let width =
+              Float.round (height *. picture.width /. picture.height)
+            in
+            let left = middle -. Float.round (width /. 2.)
+            and top = top -. ems aces_above in
+            Art.whole picture
+              { left; top; right = left +. width; bottom = top +. height })
+          (size.read ~height (Deck.ace_in_fan deck n)))
+      (List.init aces succ)
+  in
+  [
+    Drawing.fill cloth (shape 0.);
+    Drawing.stroke gold ~width:(ems 0.2) (shape (ems 0.1));
+    Drawing.stroke (Faded (gold, 0.55)) ~width:1. (shape (ems 0.55 +. 0.5));
+    text ~bold:true gold ~size:3. ~down:9. "You won!";
+    text ivory ~size:1.1 ~down:12.1
+      (Printf.sprintf "%d:%02d  \u{2022}  %s" (won_in / 60) (won_in mod 60)
+         (match moves with
+         | 1 -> "1 move"
+         | moves -> Int.to_string moves ^ " moves"));
+  ]
+  @ fan
 
 let solitaire ~clock () =
   let draw_three, keep_draw_three = Setting.flag "Draw three" ~default:false in
@@ -129,6 +181,9 @@ let solitaire ~clock () =
     R.create_signal
       { past = []; now = Table.deal (rules ()) (R.get number); next = [] }
   in
+  (* When the deal in play began, and the seconds it was won in. *)
+  let began = ref (Eio.Time.Mono.now clock) in
+  let won_in, set_won_in = R.create_signal 0 in
   let drag, set_drag = R.create_signal None in
   let size = ref (0., 0., 0.) in
   (* The motion playing, and how far into it the last frame was. *)
@@ -138,12 +193,19 @@ let solitaire ~clock () =
   (* The cards that bounced away, once they have. *)
   let trails, set_trails = R.create_signal None in
   let begin_motion motion rest =
-    let sound = match motion with Step s -> s.sound | Cascade _ -> Some won in
+    let sound =
+      match motion with
+      | Step s -> s.sound
+      | Cascade _ -> Some won
+      | Ace _ -> Some placed
+    in
     if R.get sounds_on then Option.iter Sound.play sound;
     R.batch (fun () ->
         R.set set_elapsed 0.;
-        R.set set_trails
-          (match motion with Step _ -> None | Cascade c -> Some c);
+        (match motion with
+        | Step _ -> R.set set_trails None
+        | Cascade c -> R.set set_trails (Some c)
+        | Ace _ -> ());
         R.set set_motion
           (Some { motion; started = Eio.Time.Mono.now clock; rest }))
   in
@@ -158,9 +220,15 @@ let solitaire ~clock () =
           /. 1e9
         in
         let lasts =
-          match r.motion with Step s -> s.seconds | Cascade c -> c.lasts
+          match r.motion with
+          | Step s -> s.seconds
+          | Cascade c -> c.lasts
+          | Ace _ -> between_aces
         in
-        (if seconds < lasts then R.set set_elapsed seconds
+        (if seconds < lasts then
+           match r.motion with
+           | Step _ | Cascade _ -> R.set set_elapsed seconds
+           | Ace _ -> ()
          else
            match r.rest with
            | next :: rest -> begin_motion next rest
@@ -195,7 +263,7 @@ let solitaire ~clock () =
           (fun last (s : Motion.stamp) -> Float.max last s.time)
           0. stamps
       in
-      [ Cascade { width; height; stamps; lasts } ]
+      [ Cascade { width; height; stamps; lasts }; Ace 1; Ace 2; Ace 3; Ace 4 ]
     else []
   in
   (* Each card no card left needs, going up one at a time from [table]: the
@@ -217,6 +285,7 @@ let solitaire ~clock () =
     let ups, last = going_up table in
     R.batch (fun () ->
         R.set set_number number;
+        began := Eio.Time.Mono.now clock;
         R.set set_history { past = []; now = last; next = [] };
         R.set set_drag None);
     animate
@@ -230,6 +299,12 @@ let solitaire ~clock () =
     match Table.play h.now move with
     | Ok table ->
         let ups, last = going_up table in
+        if Table.won last then
+          R.set set_won_in
+            (Float.to_int
+               (Mtime.Span.to_float_ns
+                  (Mtime.span !began (Eio.Time.Mono.now clock))
+               /. 1e9));
         R.set set_history { past = h.now :: h.past; now = last; next = [] };
         let sound =
           match move with
@@ -349,6 +424,7 @@ let solitaire ~clock () =
     let motion = R.get motion in
     let elapsed = R.get elapsed in
     let trails = R.get trails in
+    let moves = List.length (R.get history).past in
     fun ({ width; height; em; _ } as s : Drawing.size) : unit Drawing.t list ->
       let gap = Float.round (em *. 0.8) in
       size := (width, height, gap);
@@ -376,7 +452,7 @@ let solitaire ~clock () =
                   before after
             in
             (step.after, Motion.at m (Float.min 1. (elapsed /. step.seconds)))
-        | Some { motion = Cascade _; _ } | None ->
+        | Some { motion = Cascade _ | Ace _; _ } | None ->
             ( table,
               List.map
                 (fun (c : Layout.card) ->
@@ -394,7 +470,9 @@ let solitaire ~clock () =
           ~width:1.
           (Drawing.rounded ~radius:(Art.radius frame) (Art.inset frame 0.5))
       in
-      let places = List.map (fun (_, r) -> place r) (lay scene).piles in
+      let laid = lay scene in
+      Art.keep_cards ~size:s ~skin ~deck ~height:laid.card_height;
+      let places = List.map (fun (_, r) -> place r) laid.piles in
       let card (c : Motion.card) =
         let frame = Art.rect c.rect in
         if c.turned >= 1. then Art.card ~size:s ~skin ~deck c.placed frame
@@ -435,7 +513,9 @@ let solitaire ~clock () =
         | Some c when Float.equal c.width width && Float.equal c.height height
           ->
             let now =
-              match motion with Some _ -> elapsed | None -> Float.infinity
+              match motion with
+              | Some { motion = Step _ | Cascade _; _ } -> elapsed
+              | Some { motion = Ace _; _ } | None -> Float.infinity
             in
             List.to_seq c.stamps
             |> Seq.take_while (fun (stamp : Motion.stamp) -> stamp.time <= now)
@@ -443,7 +523,22 @@ let solitaire ~clock () =
             |> List.of_seq
         | Some _ | None -> []
       in
-      felt @ places @ List.concat_map card cards @ bounced @ in_hand
+      let plate aces =
+        won_plate ~size:s ~deck ~aces
+          ~won_in:(R.untrack (fun () -> R.get won_in))
+          ~moves
+      in
+      let won =
+        match motion with
+        | Some { motion = Ace n; _ } -> plate n
+        | None when Table.won table -> plate 4
+        | Some { motion = Cascade _; _ } ->
+            (* Its pictures are read while the cards bounce. *)
+            ignore (plate 4 : unit Drawing.t list);
+            []
+        | None | Some { motion = Step _; _ } -> []
+      in
+      felt @ places @ List.concat_map card cards @ bounced @ in_hand @ won
   in
   let set_draw_three on =
     (match keep_draw_three on with
@@ -521,11 +616,20 @@ let solitaire ~clock () =
     on_close=App.quit>
     <Frame width=(At_least 40.) height=(At_least 30.)>
       <Backdrop draw=(draw ()) on_pointer>
-        <Frame align=Center valign=Middle>
+        <Frame
+          align=Center
+          valign=Middle
+          height=(Exactly (plate_height +. aces_above -. (2. *. under_button)))>
           <Show
             when_=(Table.won (R.get history).now
                   && Option.is_none (R.get motion))>
-            (fun () -> won_plate ~on_new_game:(fun () -> deal (new_number ())))
+            (fun () ->
+              <Column>
+                <Glue />
+                <Button default=true on_click=(fun () -> deal (new_number ()))>
+                  "New game"
+                </Button>
+              </Column>)
           </Show>
         </Frame>
       </Backdrop>
