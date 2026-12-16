@@ -1,0 +1,127 @@
+(* The window where the table's look is chosen, by pictures: its skins, each a
+   piece of the table with a card's back and an ace on it, in the cards worn;
+   and its decks, each three of its cards on the table worn. What is clicked
+   is worn at once. *)
+
+open Guitype
+module R = Reactive
+module Card = Game.Card
+module Table = Game.Table
+
+type choice = Skin of string | Deck of string
+
+let columns = 5
+
+(* A tile's picture, ems, and the room for its name under it and a section's
+   heading over it. *)
+let tile_width = 9.
+let tile_height = 6.
+let label = 1.8
+let heading = 2.4
+let face rank suit : Table.placed = { card = { rank; suit }; face = Up }
+let back : Table.placed = { card = { rank = Ace; suit = Spades }; face = Down }
+let rows count = (count + columns - 1) / columns
+
+(* How many ems a section of so many tiles takes, its heading too. *)
+let section_height count =
+  heading +. (Float.of_int (rows count) *. (tile_height +. label +. 1.))
+
+let draw ~skins ~decks ~(skin : Skin.t) ~(deck : Deck.t) (size : Drawing.size) :
+    choice Drawing.t list =
+  let em = size.em in
+  let gap = Float.round em in
+  let w = Float.round (tile_width *. em)
+  and h = Float.round (tile_height *. em) in
+  let below = Float.round (label *. em) in
+  let card_height = Float.round (h *. 0.7) in
+  let card_top top = Float.round (top +. ((h -. card_height) /. 2.)) in
+  let card ~(deck : Deck.t) ~top x : Drawing.rect =
+    let x = Float.round x and top = card_top top in
+    let width = Float.round (card_height /. deck.aspect) in
+    { left = x; top; right = x +. width; bottom = top +. card_height }
+  in
+  let section ~top ~title items ~picture ~name ~worn ~choice =
+    let heading_y = top +. Float.round (heading *. em *. 0.6) in
+    Drawing.text ~bold:true Panel_text ~size:em { x = gap; y = heading_y } title
+    :: List.concat
+         (List.mapi
+            (fun i item ->
+              let left = gap +. (Float.of_int (i mod columns) *. (w +. gap))
+              and tile_top =
+                top
+                +. Float.round (heading *. em)
+                +. (Float.of_int (i / columns) *. (h +. below +. gap))
+              in
+              let frame : Drawing.rect =
+                {
+                  left;
+                  top = tile_top;
+                  right = left +. w;
+                  bottom = tile_top +. h;
+                }
+              in
+              let ring =
+                if worn item then
+                  [
+                    Drawing.stroke Highlight ~width:3.
+                      (Drawing.rounded ~radius:4. (Art.inset frame (-2.5)));
+                  ]
+                else []
+              in
+              picture item frame @ ring
+              @ [
+                  Drawing.text ~align:Center Panel_text ~size:em
+                    { x = left +. (w /. 2.); y = frame.bottom +. (em *. 1.3) }
+                    (name item);
+                  Drawing.area
+                    { frame with bottom = frame.bottom +. below }
+                    (choice item);
+                ])
+            items)
+  in
+  let skin_picture (s : Skin.t) (frame : Drawing.rect) =
+    let middle = (frame.left +. frame.right) /. 2. in
+    let width = Float.round (card_height /. deck.aspect) in
+    Art.table ~size ~skin:s frame
+    @ Art.card ~size ~skin:s ~deck back
+        (card ~deck ~top:frame.top (middle -. width -. (em *. 0.3)))
+    @ Art.card ~size ~skin:s ~deck (face Ace Spades)
+        (card ~deck ~top:frame.top (middle +. (em *. 0.3)))
+  in
+  let deck_picture (d : Deck.t) (frame : Drawing.rect) =
+    let middle = (frame.left +. frame.right) /. 2. in
+    let width = Float.round (card_height /. d.aspect) in
+    let step = Float.round (width *. 0.62) in
+    let first = middle -. (width /. 2.) -. step in
+    Art.table ~size ~skin frame
+    @ List.concat
+        (List.mapi
+           (fun i (placed : Table.placed) ->
+             Art.card ~size ~skin ~deck:d placed
+               (card ~deck:d ~top:frame.top (first +. (Float.of_int i *. step))))
+           [ face Ace Spades; face King Hearts; face Queen Clubs ])
+  in
+  let skins_height = Float.round (section_height (List.length skins) *. em) in
+  section ~top:0. ~title:"Tables" skins ~picture:skin_picture
+    ~name:(fun (s : Skin.t) -> s.name)
+    ~worn:(fun (s : Skin.t) -> String.equal s.name skin.name)
+    ~choice:(fun (s : Skin.t) -> Skin s.name)
+  @ section ~top:skins_height ~title:"Cards" decks ~picture:deck_picture
+      ~name:(fun (d : Deck.t) -> d.name)
+      ~worn:(fun (d : Deck.t) -> String.equal d.name deck.name)
+      ~choice:(fun (d : Deck.t) -> Deck d.name)
+
+let window ~skin ~deck ~wear ~on_close =
+  let skins = Skin.all ~folder:Art.skins
+  and decks = Deck.all ~folder:Art.decks in
+  <Window title="Looks" size=(1., 1.) resizable=false on_close>
+    <Canvas
+      width=((tile_width *. Float.of_int columns) +. Float.of_int (columns + 1))
+      height=(fun _ ->
+               section_height (List.length skins)
+               +. section_height (List.length decks))
+      grows=Fixed
+      draw=(fun size -> draw ~skins ~decks ~skin:(skin ()) ~deck:(deck ()) size)
+      on_press=wear
+    />
+  </Window>

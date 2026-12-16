@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- One card of an SVG, framed to fill the window: the card is the largest
+     shape about a card's proportions, its border, whatever its file's own
+     frame says, as some decks' files are framed wrong. scripts/decks.sh
+     opens it as frame.html?src=<file>&width=<pixels>&height=<pixels>. -->
+<html><head><style>
+html, body { margin: 0; background: transparent; overflow: hidden }
+svg { display: block }
+</style></head><body><script>
+const query = new URLSearchParams(location.search);
+const src = query.get("src");
+const request = new XMLHttpRequest();
+request.open("GET", src, false);
+request.send();
+document.body.innerHTML = request.responseText;
+const svg = document.querySelector("svg");
+svg.removeAttribute("width");
+svg.removeAttribute("height");
+// Measured in the file's own units, without its frame's scaling.
+svg.removeAttribute("viewBox");
+let best = null;
+for (const shape of svg.querySelectorAll("rect, path")) {
+  // A symbol's or a pattern's shapes are drawn elsewhere, at other sizes.
+  if (shape.closest("defs, symbol, pattern, clipPath, mask")) continue;
+  const box = shape.getBBox();
+  const m = shape.getCTM();
+  if (!m || box.width === 0) continue;
+  const width = box.width * Math.abs(m.a), height = box.height * Math.abs(m.d);
+  const ratio = height / width;
+  if (ratio < 1.3 || ratio > 1.6) continue;
+  if (best && width * height <= best.width * best.height) continue;
+  const corner = new DOMPoint(box.x, box.y).matrixTransform(m);
+  best = { x: Math.min(corner.x, corner.x + box.width * m.a),
+           y: Math.min(corner.y, corner.y + box.height * m.d), width, height };
+}
+// The border's line is half outside its shape.
+const edge = 0.5;
+svg.setAttribute("viewBox", [best.x - edge, best.y - edge,
+  best.width + 2 * edge, best.height + 2 * edge].join(" "));
+svg.setAttribute("preserveAspectRatio", "none");
+// In pixels: Chrome lays out a narrow window wider than it is.
+svg.style.width = query.get("width") + "px";
+svg.style.height = query.get("height") + "px";
+</script></body></html>

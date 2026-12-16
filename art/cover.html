@@ -1,0 +1,21 @@
+<style>
+* { margin: 0; box-sizing: border-box }
+body { width: 850px; height: 1200px; position: relative; overflow: hidden }
+.half { position: absolute; top: 0; width: 850px; height: 540px; overflow: hidden;
+  background: #f3e4bd }
+.half img { position: absolute; width: 878px; left: -14px; top: -28px;
+  mix-blend-mode: multiply }
+.half + .half { top: auto; bottom: 0; transform: rotate(180deg) }
+h1 { position: absolute; top: 516px; width: 850px; height: 168px;
+  display: flex; align-items: center; justify-content: center;
+  font: 700 121px Didot; letter-spacing: .045em; padding-left: .045em;
+  color: #7d1220; background: #f6ecd2; border: solid #111; border-width: 3px 0;
+  box-shadow: 0 0 34px #0007 }
+h1::before, h1::after { content: ""; position: absolute; left: 0; right: 0;
+  height: 3px; background: #7d1220; opacity: .55 }
+h1::before { top: 11px }
+h1::after { bottom: 11px }
+</style>
+<div class="half"><img src="king-of-spades.svg"></div>
+<div class="half"><img src="king-of-spades.svg"></div>
+<h1>SOLITAIRE</h1>
