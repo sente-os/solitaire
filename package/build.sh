@@ -13,6 +13,6 @@ HOMEPAGE="https://getsente.io"
 #
 # Where Games looks for its native games: Solitaire is in no menu of its own.
 GAME=data/Games/games/solitaire
-ocaml_program bin/solitaire.exe $GAME/Solitaire Solitaire.rdef
+ocaml_program bin/solitaire.exe $GAME/Solitaire Solitaire.rdef Icon.rdef
 cp -R decks skins sounds "$STAGE$PREFIX/$GAME/"
 create_package
