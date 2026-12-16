@@ -52,7 +52,6 @@ package/ its Haiku package's recipe, which sente-os/packages builds
 - Solitaire is a native game of Games': it shows nowhere else.
 - A sound is a system sound event, "Solitaire: …", so a person changes or
   silences it in Sounds; Game ▸ Sounds silences them all.
-- Art is CC0 alone, and credited in About: the faces Fomin's,
-  Snabisch's and Kenney's, the tables Poly Haven's, the sounds Kenney's, the
-  backs our own. The cover's king, which the program does not carry, is from
-  the Atlasnye deck, CC0 too.
+- Art is CC0 alone, and credited in About: the faces Fomin's, Snabisch's and
+  Kenney's, the tables Poly Haven's, the sounds Kenney's, the backs our own.
+  The cover's king is the English deck's.

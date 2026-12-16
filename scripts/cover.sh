@@ -1,9 +1,8 @@
 #!/bin/sh
 # The cover Games shows, page/cover.jpg: art/cover.html, a court card with the
 # title across its waist, drawn by the Mac's Chrome. Its king, art/
-# king-of-spades.svg, is the upper half of the Atlasnye deck's, which Adolf
-# Charlemagne drew in 1862, without its card and with ivory marks. The drawing
-# is CC0, from Wikimedia Commons: "Atlas deck king of spades.svg".
+# king-of-spades.svg, is the English deck's, CC0, from Wikimedia Commons:
+# "English pattern king of spades.svg".
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
