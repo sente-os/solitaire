@@ -30,8 +30,11 @@ decks/  each deck's faces, CC0: english/ Fomin's, fetched by scripts/cards.sh;
 skins/  each skin's table and card back, made by scripts/skins.sh from Poly
         Haven's textures, CC0, and art/back.svg
 art/    what the scripts draw from
+page/   what Games shows of it before it is installed: its details, and its
+        cover, made by scripts/cover.sh
 sounds/ Kenney's card sounds, CC0, fetched by scripts/sounds.sh
-scripts/ what fetches and makes decks/, skins/ and sounds/, on the Mac
+scripts/ what fetches and makes decks/, skins/, sounds/ and the cover, on the
+        Mac
 test/   tests
 package/ its Haiku package's recipe, which sente-os/packages builds
 ```
@@ -51,4 +54,6 @@ package/ its Haiku package's recipe, which sente-os/packages builds
 - A sound is a system sound event, "Solitaire: …", so a person changes or
   silences it in Sounds; Game ▸ Sounds silences them all.
 - Art is CC0 alone, and credited in About: the faces Fomin's, Heratexx's,
-  Snabisch's and Kenney's, the tables Poly Haven's, the sounds Kenney's, the backs our own.
+  Snabisch's and Kenney's, the tables Poly Haven's, the sounds Kenney's, the
+  backs our own. The cover's king, which the program does not carry, is from
+  the Atlasnye deck, CC0 too.
