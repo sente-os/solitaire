@@ -72,11 +72,16 @@ let whole (picture : Drawing.picture) frame =
          { left = 0.; top = 0.; right = picture.width; bottom = picture.height },
          frame ))
 
+(* A picture for a frame so high, read twice as high: guitype reads one at its
+   height in points, and a screen at 200% has two pixels to each. *)
+let sharp ~(size : Drawing.size) ~height file =
+  size.read ~height:(height *. 2.) file
+
 let card ~(size : Drawing.size) ~(skin : Skin.t) ~(deck : Deck.t)
     (placed : Table.placed) (frame : Drawing.rect) : _ Drawing.t list =
   let height = frame.bottom -. frame.top in
   let shape = Drawing.rounded ~radius:(radius frame) frame in
-  let picture file = Option.bind file (size.read ~height) in
+  let picture file = Option.bind file (sharp ~size ~height) in
   match placed.face with
   | Down -> (
       match picture skin.back with
@@ -114,7 +119,7 @@ let card ~(size : Drawing.size) ~(skin : Skin.t) ~(deck : Deck.t)
    two late. *)
 let keep_cards ~(size : Drawing.size) ~(skin : Skin.t) ~(deck : Deck.t) ~height
     =
-  let keep file = ignore (size.read ~height file : Drawing.picture option) in
+  let keep file = ignore (sharp ~size ~height file : Drawing.picture option) in
   Option.iter keep skin.back;
   List.iter (fun card -> keep (Deck.face deck card)) Card.deck
 
@@ -128,7 +133,7 @@ let table ~(size : Drawing.size) ~(skin : Skin.t) ?within (frame : Drawing.rect)
   let shown : Drawing.rect = Option.value within ~default:frame in
   let side = Float.round (size.em *. tile) in
   let plain = [ Drawing.fill Panel (Drawing.rounded ~radius:0. shown) ] in
-  match Option.bind skin.table (size.read ~height:side) with
+  match Option.bind skin.table (sharp ~size ~height:side) with
   | None -> plain
   | Some cover ->
       let across =

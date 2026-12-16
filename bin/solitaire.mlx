@@ -136,7 +136,7 @@ let won_plate ~(size : Drawing.size) ~(deck : Deck.t) ~aces ~won_in ~moves =
             and top = top -. ems aces_above in
             Art.whole picture
               { left; top; right = left +. width; bottom = top +. height })
-          (size.read ~height (Deck.ace_in_fan deck n)))
+          (Art.sharp ~size ~height (Deck.ace_in_fan deck n)))
       (List.init aces succ)
   in
   [
