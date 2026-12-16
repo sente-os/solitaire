@@ -2,11 +2,10 @@
 # The decks besides the English one (scripts/cards.sh), each card a face
 # decks/<deck>/<card>.png 495 pixels high, as the English deck's, and as wide
 # as its cards are, from OpenGameArt, CC0:
-#   four-colours  Heratexx's classic four-colour deck, in SVG
-#   jumbo         Snabisch's jumbo-index deck, its rank and suit side by
-#                 side, in SVG framed wrong, so scripts/frame.html frames it
-#   pixel         Kenney's playing cards, 42 by 60 pixels, made 8 times as
-#                 large with each pixel kept square
+#   jumbo  Snabisch's jumbo-index deck, its rank and suit side by
+#          side, in SVG framed wrong, so scripts/frame.html frames it
+#   pixel  Kenney's playing cards, 42 by 60 pixels, made 8 times as
+#          large with each pixel kept square
 # The SVGs are drawn by the Mac's Chrome, the pixels by ffmpeg.
 set -eu
 cd "$(dirname "$0")/.."
@@ -28,15 +27,6 @@ shot() { # <width> <svg> <png>
 }
 ranks="A 2 3 4 5 6 7 8 9 T J Q K"
 suits="C D H S"
-
-fetch 4color_deck_by_heratexx.zip four
-mkdir -p decks/four-colours
-for r in $ranks; do
-  for s in $suits; do
-    lower=$(printf %s "$s" | tr A-Z a-z)
-    shot 356 "$work/four/$r$lower.svg" "decks/four-colours/$r$s.png"
-  done
-done
 
 fetch Decks.zip jumbo
 mkdir -p decks/jumbo

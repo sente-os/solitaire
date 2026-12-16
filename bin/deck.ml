@@ -14,7 +14,6 @@ let all ~folder =
       { name; folder = Filename.concat folder files; aspect })
     [
       ("English", "english", 1.5);
-      ("Four colours", "four-colours", 334. /. 240.);
       ("Jumbo", "jumbo", 1.5);
       ("Pixel", "pixel", 60. /. 42.);
     ]

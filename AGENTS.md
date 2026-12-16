@@ -25,8 +25,7 @@ motion/ how cards glide and turn from one layout to the next, and a won
 bin/    the program: its window, the decks and skins it draws, and Looks…,
         where they are chosen
 decks/  each deck's faces, CC0: english/ Fomin's, fetched by scripts/cards.sh;
-        four-colours/, jumbo/ and pixel/, Heratexx's, Snabisch's and
-        Kenney's, made by scripts/decks.sh
+        jumbo/ and pixel/, Snabisch's and Kenney's, made by scripts/decks.sh
 skins/  each skin's table and card back, made by scripts/skins.sh from Poly
         Haven's textures, CC0, and art/back.svg
 art/    what the scripts draw from
@@ -53,7 +52,7 @@ package/ its Haiku package's recipe, which sente-os/packages builds
 - Solitaire is a native game of Games': it shows nowhere else.
 - A sound is a system sound event, "Solitaire: …", so a person changes or
   silences it in Sounds; Game ▸ Sounds silences them all.
-- Art is CC0 alone, and credited in About: the faces Fomin's, Heratexx's,
+- Art is CC0 alone, and credited in About: the faces Fomin's,
   Snabisch's and Kenney's, the tables Poly Haven's, the sounds Kenney's, the
   backs our own. The cover's king, which the program does not carry, is from
   the Atlasnye deck, CC0 too.

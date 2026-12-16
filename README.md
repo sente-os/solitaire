@@ -19,6 +19,6 @@ trails, before it says how long the game took and in how many moves. The table
 and the cards' backs are a skin, and the faces a deck, both chosen in
 Game ▸ Looks….
 
-The cards are Dmitry Fomin's English pattern, Heratexx's four-colour deck,
-Snabisch's jumbo-index deck and Kenney's pixel deck; the tables are Poly
-Haven's textures and the sounds Kenney's; all CC0.
+The cards are Dmitry Fomin's English pattern, Snabisch's jumbo-index deck and
+Kenney's pixel deck; the tables are Poly Haven's textures and the sounds
+Kenney's; all CC0.

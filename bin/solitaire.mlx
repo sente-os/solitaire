@@ -646,9 +646,8 @@ let () =
         version = "0.1.0";
         description =
           "Solitaire games. The cards are Dmitry Fomin's English pattern, \
-           Heratexx's four-colour deck, Snabisch's jumbo-index deck and \
-           Kenney's pixel deck; the tables are Poly Haven's textures and the \
-           sounds Kenney's; all CC0.";
+           Snabisch's jumbo-index deck and Kenney's pixel deck; the tables are \
+           Poly Haven's textures and the sounds Kenney's; all CC0.";
         maker = "Sente";
         since = 2026;
       }
