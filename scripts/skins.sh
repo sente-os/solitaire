@@ -24,9 +24,12 @@ while read -r skin texture field lines; do
   mkdir -p "skins/$skin"
   texture "$texture" "$work/$skin.jpg"
   if [ "$skin" = baize ]; then
-    printf '<body style="margin:0"><img src="%s" style="display:block;filter:grayscale(1) sepia(1) hue-rotate(88deg) saturate(3) contrast(.75) brightness(.45)">' \
+    # Tiled over a taller page and cut from its middle, which still meets
+    # itself: Chrome leaves the last rows of its window white.
+    printf '<body style="margin:0"><div style="height:2200px;background:url(%s);filter:grayscale(1) sepia(1) hue-rotate(88deg) saturate(3) contrast(.75) brightness(.45)">' \
       "$work/$skin.jpg" > "$work/dye.html"
-    shot 2048,2048 "$work/$skin.png" "file://$work/dye.html"
+    shot 2048,2200 "$work/$skin.png" "file://$work/dye.html"
+    sips -c 2048 2048 "$work/$skin.png" > /dev/null
     sips -s format jpeg "$work/$skin.png" --out "$work/$skin.jpg" > /dev/null
   fi
   sips -Z 1600 -s format jpeg -s formatOptions 75 "$work/$skin.jpg" --out "skins/$skin/table.jpg" > /dev/null
