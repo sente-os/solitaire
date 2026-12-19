@@ -27,18 +27,18 @@
 (package
  (name solitaire)
  (allow_empty)
- (synopsis "Solitaire games, for Haiku and air/OS")
+ (synopsis "A solitaire collection for Haiku")
  (depends
   (ocaml
    (>= 5.5))
   (guitype
    (and
-    (>= 0.6.0)
-    (< 0.7.0)))
+    (>= 0.7.0)
+    (< 0.8.0)))
   (ppx_guitype
    (and
-    (>= 0.6.0)
-    (< 0.7.0)))
+    (>= 0.7.0)
+    (< 0.8.0)))
   (mlx
    (>= 0.12))
   (eio

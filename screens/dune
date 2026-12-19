@@ -1,0 +1,5 @@
+(library
+ (name solitaire_screens)
+ (libraries guitype game layout motion eio mtime)
+ (preprocess
+  (pps ppx_guitype)))

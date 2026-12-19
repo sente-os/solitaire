@@ -1,13 +1,12 @@
 module Card = Game.Card
 module Table = Game.Table
 
-type card = { placed : Table.placed; rect : Layout.rect; turned : float }
+type card = { placed : Table.placed; rect : Layout.rect }
 
-(* A card's way: where it starts and ends, the face it shows at each, and
-   when it starts and ends, as parts of the whole motion. *)
+(* A card's way: where it starts and ends, and when, as parts of the whole
+   motion. *)
 type way = {
-  first : Table.placed;
-  last : Table.placed;
+  placed : Table.placed;
   start : Layout.rect;
   finish : Layout.rect;
   begins : float;
@@ -21,108 +20,69 @@ let same_rect (a : Layout.rect) (b : Layout.rect) =
   && Float.equal a.right b.right
   && Float.equal a.bottom b.bottom
 
-let same_face (a : Table.placed) (b : Table.placed) =
-  match (a.face, b.face) with
-  | Up, Up | Down, Down -> true
-  | Up, Down | Down, Up -> false
-
 let find (cards : Layout.card list) card =
   List.find_opt (fun (c : Layout.card) -> Card.equal c.placed.card card) cards
 
-let ease p = 1. -. ((1. -. p) ** 3.)
+let slowing p = 1. -. ((1. -. p) ** 3.)
 
+(* As [slowing], but setting off slowly too. *)
 let smooth p =
   if p < 0.5 then 4. *. p *. p *. p else 1. -. ((((-2. *. p) +. 2.) ** 3.) /. 2.)
 
-(* Cards turned face down together, as the waste back into the stock, lie as
-   they lay until they are over, so that the one seen on top stays there. Once
-   over, they look alike. *)
-let as_they_lay (before : Layout.t) ways =
-  let turned_down ((c : Layout.card), first, _) =
-    match (first.Table.face, c.placed.face) with
-    | Up, Down -> true
-    | Up, Up | Down, Up | Down, Down -> false
-  in
-  let place ((c : Layout.card), _, _) =
-    List.find_index
-      (fun (b : Layout.card) -> Card.equal b.placed.card c.placed.card)
-      before.cards
-  in
-  let lay =
-    List.stable_sort
-      (fun a b -> Option.compare Int.compare (place a) (place b))
-      (List.filter turned_down ways)
-  in
-  let _, ways =
-    List.fold_left_map
-      (fun lay way ->
-        match lay with
-        | next :: rest when turned_down way -> (rest, next)
-        | _ -> (lay, way))
-      lay ways
-  in
-  ways
-
-let between ?(held = []) ?from ?(stagger = 0.) ?order ?(ease = ease)
-    (before : Layout.t) (after : Layout.t) =
-  let ways =
-    List.map
-      (fun (c : Layout.card) ->
-        let was =
-          match find held c.placed.card with
-          | Some h -> Some h
-          | None -> find before.cards c.placed.card
-        in
-        match was with
-        | Some w -> (c, w.placed, w.rect)
-        | None -> (
-            (* From the stock it comes face down, and turns on its way. *)
-            match from with
-            | Some start -> (c, { c.placed with face = Down }, start)
-            | None -> (c, c.placed, c.rect)))
-      after.cards
-  in
-  let ways =
-    match order with
-    | Some order -> List.stable_sort (fun (a, _, _) (b, _, _) -> order a b) ways
-    | None -> as_they_lay before ways
-  in
-  let moves (c : Layout.card) first start =
-    (not (same_rect start c.rect)) || not (same_face first c.placed)
-  in
-  let count =
-    List.length
-      (List.filter (fun (c, first, start) -> moves c first start) ways)
-  in
-  (* The last card starts so that it still has the rest of the motion. *)
-  let stagger =
-    if count <= 1 then 0.
-    else Float.min stagger (0.8 /. Float.of_int (count - 1))
-  in
-  let span = 1. -. (stagger *. Float.of_int (Int.max 0 (count - 1))) in
-  let _, still, moving =
-    List.fold_left
-      (fun (n, still, moving) ((c : Layout.card), first, start) ->
-        if moves c first start then
+(* Each card from where it starts, those that move [stagger] of the motion after
+   one another. *)
+let make ~stagger ~ease starts =
+  let moves ((c : Layout.card), start) = not (same_rect start c.rect) in
+  let moving, still = List.partition moves starts in
+  let after_first = Float.of_int (Int.max 1 (List.length moving - 1)) in
+  (* The last card starts so that it still has some of the motion. *)
+  let stagger = Float.min stagger (0.8 /. after_first) in
+  let span = 1. -. (stagger *. after_first) in
+  {
+    still =
+      List.map
+        (fun ((c : Layout.card), _) -> { placed = c.placed; rect = c.rect })
+        still;
+    moving =
+      List.mapi
+        (fun n ((c : Layout.card), start) ->
           let begins = stagger *. Float.of_int n in
-          ( n + 1,
-            still,
-            {
-              first;
-              last = c.placed;
-              start;
-              finish = c.rect;
-              begins;
-              ends = begins +. span;
-            }
-            :: moving )
-        else
-          (n, { placed = c.placed; rect = c.rect; turned = 1. } :: still, moving))
-      (0, [], []) ways
-  in
-  { still = List.rev still; moving = List.rev moving; ease }
+          {
+            placed = c.placed;
+            start;
+            finish = c.rect;
+            begins;
+            ends = begins +. span;
+          })
+        moving;
+    ease;
+  }
 
-let moves t = not (List.is_empty t.moving)
+let between ?(held = []) (before : Layout.t) (after : Layout.t) =
+  let start (c : Layout.card) =
+    match (find held c.placed.card, find before.cards c.placed.card) with
+    | Some was, _ | None, Some was -> was.rect
+    | None, None -> c.rect
+  in
+  make ~stagger:0. ~ease:slowing (List.map (fun c -> (c, start c)) after.cards)
+
+let deal ~from (layout : Layout.t) =
+  let row (card : Layout.card) =
+    List.length
+      (List.filter
+         (fun (c : Layout.card) ->
+           Game.Pile.equal c.pile card.pile && c.above > card.above)
+         layout.cards)
+  in
+  (* Stable, so that a row is dealt as its columns lie, left to right. *)
+  List.map (fun c -> (row c, c)) layout.cards
+  |> List.stable_sort (fun (a, _) (b, _) -> Int.compare a b)
+  |> List.map (fun (_, (c : Layout.card)) ->
+      match c.pile with
+      | Stock -> (c, c.rect)
+      | Waste | Cell _ | Foundation _ | Spot _ | Tableau _ -> (c, from))
+  |> make ~stagger:0.03 ~ease:smooth
+
 let clamp p = Float.min 1. (Float.max 0. p)
 
 let along (a : Layout.rect) (b : Layout.rect) p : Layout.rect =
@@ -139,20 +99,15 @@ let part way progress =
   clamp ((progress -. way.begins) /. (way.ends -. way.begins))
 
 let place ~ease way progress =
-  let p = part way progress in
-  let rect = along way.start way.finish (ease p) in
-  if same_face way.first way.last then { placed = way.last; rect; turned = 1. }
-  else if p < 0.5 then { placed = way.first; rect; turned = 1. -. (2. *. p) }
-  else { placed = way.last; rect; turned = (2. *. p) -. 1. }
+  {
+    placed = way.placed;
+    rect = along way.start way.finish (ease (part way progress));
+  }
 
 let at t progress =
-  (* A card turning where it lies stays among the still ones; a card yet to
-     start lies under those on their way. *)
-  let turning, gliding =
-    List.partition (fun way -> same_rect way.start way.finish) t.moving
-  in
+  (* A card yet to start lies under those on their way. *)
   let waiting, going =
-    List.partition (fun way -> progress <= way.begins) gliding
+    List.partition (fun way -> progress <= way.begins) t.moving
   in
   (* Cards set off from the top of their pile, the first over the next, and
      land on one another, the last over the one before. *)
@@ -165,7 +120,7 @@ let at t progress =
   t.still
   @ List.map
       (fun way -> place ~ease:t.ease way progress)
-      (turning @ waiting @ landing @ leaving)
+      (waiting @ landing @ leaving)
 
 type stamp = {
   time : float;
@@ -187,6 +142,10 @@ let most_speed = 5.5
 (* The part of its speed a card keeps as it bounces. *)
 let bounce = 0.82
 
+(* As many cards as a pack's fly: more would take long, and leave more trail
+   than is drawn in time. *)
+let most_flying = 52
+
 let cascade (layout : Layout.t) ~width ~height ~seed =
   let random = Random.State.make [| seed |] in
   let w = layout.card_width and h = layout.card_height in
@@ -198,7 +157,9 @@ let cascade (layout : Layout.t) ~width ~height ~seed =
         | 0 -> Float.compare a.rect.left b.rect.left
         | different -> different)
       layout.cards
+    |> List.take most_flying
   in
+
   let flight starts (card : Layout.card) =
     let speed =
       w *. (least_speed +. Random.State.float random (most_speed -. least_speed))

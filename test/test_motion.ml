@@ -46,9 +46,8 @@ let after =
   | Ok t -> t
   | Error e -> Alcotest.fail (Table.error_to_string e)
 
-(* The waste turned back into the stock shows its top card until it is over,
-   not the one that is to be the stock's top. *)
-let turns_back () =
+(* A card shows its new face from the start: none turns over on the way. *)
+let goes_back_face_down () =
   let drawn =
     Table.arrange klondike [ (Waste, [ up "8D"; up "4C"; up "AD" ]) ]
   in
@@ -56,18 +55,16 @@ let turns_back () =
   | Error e -> Alcotest.fail (Table.error_to_string e)
   | Ok restacked ->
       let m = Motion.between (lay drawn) (lay restacked) in
-      let top p =
-        match List.rev (Motion.at m p) with
-        | c :: _ -> Card.to_string c.placed.card
-        | [] -> Alcotest.fail "nothing is drawn"
-      in
-      Alcotest.(check string) "at first" "AD" (top 0.);
-      Alcotest.(check string) "as it turns" "AD" (top 0.4)
+      Alcotest.(check bool)
+        "all face down at once" true
+        (List.for_all
+           (fun (c : Motion.card) ->
+             match c.placed.face with Down -> true | Up -> false)
+           (Motion.at m 0.))
 
 let glides () =
   let a = lay before and b = lay after in
   let m = Motion.between a b in
-  Alcotest.(check bool) "moves" true (Motion.moves m);
   Alcotest.(check (float 0.5))
     "starts where it was" (rect_of a "4S").left
     (where (Motion.at m 0.) "4S").rect.left;
@@ -80,17 +77,13 @@ let glides () =
     (Float.abs (half -. (rect_of b "4S").left)
     < Float.abs (half -. (rect_of a "4S").left))
 
-let turns () =
+let shows_its_new_face () =
   let m = Motion.between (lay before) (lay after) in
-  let at p = where (Motion.at m p) "9C" in
   Alcotest.(check bool)
-    "face down first" true
-    (match (at 0.1).placed.face with Down -> true | Up -> false);
-  Alcotest.(check (float 0.001)) "edge on halfway" 0. (at 0.5).turned;
-  Alcotest.(check bool)
-    "face up last" true
-    (match (at 1.).placed.face with Up -> true | Down -> false);
-  Alcotest.(check (float 0.001)) "flat at the end" 1. (at 1.).turned
+    "the card uncovered is face up at once" true
+    (match (where (Motion.at m 0.) "9C").placed.face with
+    | Up -> true
+    | Down -> false)
 
 let moving_over_still () =
   let m = Motion.between (lay before) (lay after) in
@@ -106,8 +99,13 @@ let moving_over_still () =
 let still () =
   let a = lay before in
   Alcotest.(check bool)
-    "nothing moves" false
-    (Motion.moves (Motion.between a a))
+    "every card where it is" true
+    (List.for_all2
+       (fun (m : Motion.card) (c : Layout.card) ->
+         Card.equal m.placed.card c.placed.card
+         && m.rect.left = c.rect.left && m.rect.top = c.rect.top)
+       (Motion.at (Motion.between a a) 0.5)
+       a.cards)
 
 let staggered () =
   let deal =
@@ -116,9 +114,8 @@ let staggered () =
     | None -> Alcotest.fail "deal 1 is a deal"
   in
   let laid = lay deal in
-  let stock = { Layout.left = 10.; top = 10.; right = 90.; bottom = 130. } in
-  let empty = lay (Table.arrange klondike []) in
-  let m = Motion.between ~from:stock ~stagger:0.05 empty laid in
+  let stock = Layout.dealt_from laid ~width:800. in
+  let m = Motion.deal ~from:stock laid in
   let at p =
     List.length
       (List.filter
@@ -126,48 +123,56 @@ let staggered () =
            c.rect.left = stock.left && c.rect.top = stock.top)
          (Motion.at m p))
   in
-  Alcotest.(check bool) "all at the stock at first" true (at 0. > 40);
-  Alcotest.(check bool)
-    "face down there" true
-    (List.for_all
-       (fun (c : Motion.card) ->
-         match c.placed.face with Down -> true | Up -> false)
-       (Motion.at m 0.));
+  Alcotest.(check int) "all at the stock at first" 52 (at 0.);
+  Alcotest.(check int)
+    "with the faces they are dealt" 7
+    (List.length
+       (List.filter
+          (fun (c : Motion.card) ->
+            match c.placed.face with Up -> true | Down -> false)
+          (Motion.at m 0.)));
   Alcotest.(check bool) "fewer later" true (at 0.5 < at 0.1);
   Alcotest.(check int) "only the stock's own at the end" 24 (at 1.)
 
-let in_order () =
-  let both =
+let from = { Layout.left = 0.; top = -120.; right = 80.; bottom = 0. }
+
+let row_by_row () =
+  let laid =
     lay
       (Table.arrange klondike
-         [ (Tableau 0, [ up "5H" ]); (Tableau 1, [ up "4S" ]) ])
+         [
+           (Tableau 0, [ up "5H" ]);
+           (Tableau 1, [ down "9C"; up "4S" ]);
+           (Tableau 2, [ down "KD"; down "2C"; up "8H" ]);
+         ])
   in
-  let empty = lay (Table.arrange klondike []) in
-  let from = { Layout.left = 0.; top = 0.; right = 80.; bottom = 120. } in
-  let first_off order =
-    let m = Motion.between ~from ~stagger:0.5 ?order empty both in
-    List.filter_map
-      (fun (c : Motion.card) ->
-        if c.rect.left > 0. then Some (Card.to_string c.placed.card) else None)
-      (Motion.at m 0.25)
+  let m = Motion.deal ~from laid in
+  (* In the order they are first seen off the pack. *)
+  let set_off =
+    List.fold_left
+      (fun seen step ->
+        List.fold_left
+          (fun seen (c : Motion.card) ->
+            let name = Card.to_string c.placed.card in
+            if c.rect.top > from.top && not (List.mem name seen) then
+              name :: seen
+            else seen)
+          seen
+          (Motion.at m (Float.of_int step /. 1000.)))
+      [] (List.init 1000 Fun.id)
   in
-  Alcotest.(check (list string)) "as laid" [ "5H" ] (first_off None);
   Alcotest.(check (list string))
-    "as ordered" [ "4S" ]
-    (first_off
-       (Some
-          (fun (x : Layout.card) (y : Layout.card) ->
-            Pile.compare y.pile x.pile)))
+    "a card to each column still short"
+    [ "5H"; "9C"; "KD"; "4S"; "2C"; "8H" ]
+    (List.rev set_off)
 
-(* Cards leave the top of the pile they are dealt from: the first off is over
+(* Cards leave the top of the pack they are dealt from: the first off is over
    the next until it is well away, and under it where they land. *)
 let off_the_top () =
   let pile =
     lay (Table.arrange klondike [ (Tableau 1, [ down "5H"; up "4S" ]) ])
   in
-  let empty = lay (Table.arrange klondike []) in
-  let from = { Layout.left = 0.; top = 0.; right = 80.; bottom = 120. } in
-  let m = Motion.between ~from ~stagger:0.1 empty pile in
+  let m = Motion.deal ~from pile in
   let drawn p =
     List.map
       (fun (c : Motion.card) -> Card.to_string c.placed.card)
@@ -242,13 +247,15 @@ let () =
       ( "motion",
         [
           Alcotest.test_case "a card glides" `Quick glides;
-          Alcotest.test_case "a card turns over" `Quick turns;
-          Alcotest.test_case "the waste turns back" `Quick turns_back;
+          Alcotest.test_case "a card shows its new face" `Quick
+            shows_its_new_face;
+          Alcotest.test_case "the waste goes back face down" `Quick
+            goes_back_face_down;
           Alcotest.test_case "moving cards over still ones" `Quick
             moving_over_still;
           Alcotest.test_case "nothing moves" `Quick still;
           Alcotest.test_case "the deal is staggered" `Quick staggered;
-          Alcotest.test_case "cards start in their order" `Quick in_order;
+          Alcotest.test_case "dealt row by row" `Quick row_by_row;
           Alcotest.test_case "dealt off the top" `Quick off_the_top;
           Alcotest.test_case "a won table bounces away" `Quick bounces_away;
         ] );

@@ -4,6 +4,9 @@
 type t = {
   name : string;
   table : string option;  (** A picture, square, that covers the table. *)
+  preview : string option;
+      (** A corner of that picture, small, for Looks to show: to read every
+          skin's whole one takes long enough to be seen. *)
   back : string option;  (** A picture of a card's back. *)
 }
 
@@ -12,13 +15,16 @@ let made folder name =
   {
     name;
     table = Some (Filename.concat skin "table.jpg");
+    preview = Some (Filename.concat skin "preview.jpg");
     back = Some (Filename.concat skin "back.png");
   }
+
+let baize = "Baize"
 
 let all ~folder =
   List.map (made folder)
     [
-      "Baize";
+      baize;
       "Oak";
       "Mahogany";
       "Rosewood";
@@ -27,9 +33,8 @@ let all ~folder =
       "Leather";
       "Herringbone";
     ]
-  @ [ { name = "Plain"; table = None; back = None } ]
+  @ [ { name = "Plain"; table = None; preview = None; back = None } ]
 
 let named ~folder name =
-  match List.find_opt (fun s -> String.equal s.name name) (all ~folder) with
-  | Some skin -> skin
-  | None -> made folder "Baize"
+  Option.value ~default:(made folder baize)
+    (List.find_opt (fun s -> String.equal s.name name) (all ~folder))

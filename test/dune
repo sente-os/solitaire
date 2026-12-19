@@ -1,3 +1,26 @@
 (tests
  (names test_game test_layout test_motion)
+ (modules test_game test_layout test_motion)
  (libraries game layout motion alcotest))
+
+; The window, on a screen that is text.
+
+(test
+ (name test_screens)
+ (modules test_screens)
+ (deps
+  (source_tree ../decks)
+  (source_tree ../skins)
+  (source_tree ../sounds))
+ (libraries
+  game
+  layout
+  solitaire_screens
+  guitype
+  eio
+  eio.mock
+  eio_main
+  mtime
+  alcotest)
+ (preprocess
+  (pps ppx_guitype)))

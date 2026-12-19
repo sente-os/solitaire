@@ -18,8 +18,13 @@ let tile_width = 9.
 let tile_height = 6.
 let label = 1.8
 let heading = 2.4
-let face rank suit : Table.placed = { card = { rank; suit }; face = Up }
-let back : Table.placed = { card = { rank = Ace; suit = Spades }; face = Down }
+
+let face rank suit : Table.placed =
+  { card = { rank; suit; copy = 0 }; face = Up }
+
+let back : Table.placed =
+  { card = { rank = Ace; suit = Spades; copy = 0 }; face = Down }
+
 let rows count = (count + columns - 1) / columns
 
 (* How many ems a section of so many tiles takes, its heading too. *)
@@ -82,7 +87,7 @@ let draw ~skins ~decks ~(skin : Skin.t) ~(deck : Deck.t) (size : Drawing.size) :
   let skin_picture (s : Skin.t) (frame : Drawing.rect) =
     let middle = (frame.left +. frame.right) /. 2. in
     let width = Float.round (card_height /. deck.aspect) in
-    Art.table ~size ~skin:s frame
+    Art.preview ~size ~skin:s frame
     @ Art.card ~size ~skin:s ~deck back
         (card ~deck ~top:frame.top (middle -. width -. (em *. 0.3)))
     @ Art.card ~size ~skin:s ~deck (face Ace Spades)
@@ -93,7 +98,7 @@ let draw ~skins ~decks ~(skin : Skin.t) ~(deck : Deck.t) (size : Drawing.size) :
     let width = Float.round (card_height /. d.aspect) in
     let step = Float.round (width *. 0.62) in
     let first = middle -. (width /. 2.) -. step in
-    Art.table ~size ~skin frame
+    Art.preview ~size ~skin frame
     @ List.concat
         (List.mapi
            (fun i (placed : Table.placed) ->
@@ -111,9 +116,7 @@ let draw ~skins ~decks ~(skin : Skin.t) ~(deck : Deck.t) (size : Drawing.size) :
       ~worn:(fun (d : Deck.t) -> String.equal d.name deck.name)
       ~choice:(fun (d : Deck.t) -> Deck d.name)
 
-let window ~skin ~deck ~wear ~on_close =
-  let skins = Skin.all ~folder:Art.skins
-  and decks = Deck.all ~folder:Art.decks in
+let window ~skins ~decks ~skin ~deck ~wear ~on_close =
   <Window title="Looks" size=(1., 1.) resizable=false on_close>
     <Canvas
       width=((tile_width *. Float.of_int columns) +. Float.of_int (columns + 1))

@@ -1,0 +1,36 @@
+<style>
+* { margin: 0; box-sizing: border-box }
+/* Games cuts it 1920 by 620: the band of a taller picture the cards are in. */
+html { overflow: hidden }
+body { width: 1920px; height: 1080px; overflow: hidden; position: relative;
+  top: -216px; background: #123a26 }
+#table { position: absolute; left: -500px; top: -700px; width: 3200px; height: 2500px;
+  background: url(../skins/baize/table.jpg) 0 0 / 800px;
+  transform: perspective(2400px) rotateX(34deg) rotateZ(-14deg) }
+#table img { position: absolute; width: 250px; border-radius: 13px;
+  box-shadow: 0 0 2px #0009, -5px 9px 16px #0007 }
+#light { position: absolute; inset: 0;
+  background: radial-gradient(ellipse 1150px 620px at 1400px 540px, #fff2 0, #0000 45%, #000a 100%) }
+</style>
+<div id="table"></div>
+<div id="light"></div>
+<script>
+// A deal under way: each pile its cards face down, then those face up.
+const piles = [
+  [0, "KS QH JC"], [1, "KH QS"], [2, "9C 8D"], [1, "KD QC JH"],
+  [2, "KC QD"], [3, "JS TH 9S"]]
+const table = document.getElementById("table")
+function card(src, x, y) {
+  const img = new Image()
+  img.src = src
+  img.style.left = x + "px"
+  img.style.top = y + "px"
+  table.append(img)
+}
+piles.forEach(([down, up], i) => {
+  const x = 1400 + i * 285
+  let y = 1010
+  for (let n = 0; n < down; n++, y += 34) card("../skins/baize/back.png", x, y)
+  for (const name of up.split(" ")) { card(`../decks/english/${name}.png`, x, y); y += 82 }
+})
+</script>

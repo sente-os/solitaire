@@ -1,8 +1,10 @@
 #!/bin/sh
-# The skins, skins/<skin>/table.jpg and back.png: each table a texture of
+# The skins, skins/<skin>/table.jpg, preview.jpg and back.png: each table a texture of
 # Poly Haven's, CC0, at 1600 pixels, and each back art/back.svg in the skin's
 # colours, drawn by the Mac's Chrome as large as Fomin's faces. Baize is Poly
-# Haven's polar fleece dyed green. Plain has neither: it is the system's.
+# Haven's polar fleece dyed green. The preview is the table's corner, as much of
+# it as a picture in Looks shows: 9 by 6 of the table's 36 ems. Plain has none of
+# them: it is the system's.
 set -eu
 cd "$(dirname "$0")/.."
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -17,6 +19,12 @@ texture() { # <Poly Haven's name> <jpg>
   url=$(curl -fsS -A "solitaire-skins/1.0" "https://api.polyhaven.com/files/$1" \
     | python3 -I -c "import json,sys; print(json.load(sys.stdin)['Diffuse']['2k']['jpg']['url'])")
   curl -fsS -A "solitaire-skins/1.0" -o "$2" "$url"
+}
+preview() { # <skin's folder>
+  set -- "$1" $(sips -g pixelWidth -g pixelHeight "$1/table.jpg" | awk '/pixel/ { print $2 }')
+  # From 1, as sips takes an offset of 0 for the middle.
+  sips -c $(($3 / 6)) $(($2 / 4)) --cropOffset 1 1 -s formatOptions 85 \
+    "$1/table.jpg" --out "$1/preview.jpg" > /dev/null
 }
 # <skin> <Poly Haven's texture> <back's field> <back's lines>
 while read -r skin texture field lines; do
@@ -33,6 +41,7 @@ while read -r skin texture field lines; do
     sips -s format jpeg "$work/$skin.png" --out "$work/$skin.jpg" > /dev/null
   fi
   sips -Z 1600 -s format jpeg -s formatOptions 75 "$work/$skin.jpg" --out "skins/$skin/table.jpg" > /dev/null
+  preview "skins/$skin"
   shot 360,540 "$work/back.png" "file://$PWD/art/back.svg?field=$field&lines=$lines"
   sips -z 495 330 "$work/back.png" --out "skins/$skin/back.png" > /dev/null
   echo "skins/$skin"
