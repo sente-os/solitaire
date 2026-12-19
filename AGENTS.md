@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Solitaire is in OCaml: a program for Haiku and air/OS on guitype, whose games
+Solitaire is in OCaml: a program for Haiku on guitype, whose games
 are played by one engine.
 
 ## Commands
@@ -20,20 +20,21 @@ game/   the engine: cards, numbered deals, a game's rules as data, and the
         table they are played on; each game, as Klondike, its rules
 layout/ where each pile and card lies on a table of a given size, and what
         is under the pointer
-motion/ how cards glide and turn from one layout to the next, and a won
+motion/ how cards glide from one layout to the next, and a won
         table fanned out
-bin/    the program: its window, the decks and skins it draws, and Looks…,
-        where they are chosen
+screens/ its window, the decks and skins it draws, and Looks…, where they are
+        chosen; test/test_screens.mlx plays in it with no display
+bin/    the program: the window, on this computer
 decks/  each deck's faces, CC0: english/ Fomin's, fetched by scripts/cards.sh;
         jumbo/ and pixel/, Snabisch's and Kenney's, made by scripts/decks.sh
 skins/  each skin's table and card back, made by scripts/skins.sh from Poly
         Haven's textures, CC0, and art/back.svg
 art/    what the scripts draw from
 page/   what Games shows of it before it is installed: its details, and its
-        cover, made by scripts/cover.sh
+        cover, background and logo, made by scripts/cover.sh
 sounds/ Kenney's card sounds, CC0, fetched by scripts/sounds.sh
-scripts/ what fetches and makes decks/, skins/, sounds/ and the cover, on the
-        Mac
+scripts/ what fetches and makes decks/, skins/, sounds/ and the page's
+        pictures, on the Mac
 test/   tests
 package/ its Haiku package's recipe, which sente-os/packages builds
 ```

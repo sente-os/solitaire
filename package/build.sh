@@ -1,8 +1,8 @@
 #!/bin/bash
-NAME=solitaire VERSION=0.1.0 REVISION=1
-SUMMARY="Solitaire, Klondike with a choice of cards and tables"
-DESCRIPTION="Klondike, with numbered deals and unlimited undo. A game of \
-Games', which starts it."
+NAME=solitaire VERSION=0.2.0 REVISION=1
+SUMMARY="A solitaire collection"
+DESCRIPTION="Klondike, Spider, FreeCell, Pyramid and TriPeaks, with numbered deals and unlimited undo. A \
+game of Games', which starts it."
 CATEGORIES="games"
 LICENSE="MIT" COPYRIGHT="2026 Sente"
 HOMEPAGE="https://getsente.io"

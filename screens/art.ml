@@ -5,26 +5,6 @@ open Guitype
 module Card = Game.Card
 module Table = Game.Table
 
-(* The decks, skins and sounds are beside the program in its package, and at the
-   repository's root beside _build/default/bin/solitaire.exe in a build. *)
-let folder name =
-  let program =
-    if Filename.is_relative Sys.executable_name then
-      Filename.concat (Sys.getcwd ()) Sys.executable_name
-    else Sys.executable_name
-  in
-  let here = Filename.dirname program in
-  let beside = Filename.concat here name in
-  if Sys.file_exists beside then beside
-  else
-    Filename.concat
-      (Filename.dirname (Filename.dirname (Filename.dirname here)))
-      name
-
-let decks = folder "decks"
-let skins = folder "skins"
-let sounds = folder "sounds"
-
 let rect (r : Layout.rect) : Drawing.rect =
   { left = r.left; top = r.top; right = r.right; bottom = r.bottom }
 
@@ -63,8 +43,7 @@ let edge frame =
     ~width:1.
     (Drawing.rounded ~radius:(radius frame) (inset frame 0.5))
 
-(* The whole picture in the frame: squeezed, as a card is when it turns,
-   rather than cut. *)
+(* The whole picture in the frame. *)
 let whole (picture : Drawing.picture) frame =
   Drawing.Shape
     (Image
@@ -114,24 +93,37 @@ let card ~(size : Drawing.size) ~(skin : Skin.t) ~(deck : Deck.t)
             edge frame;
           ])
 
-(* Has every picture of a card so high read, and kept for as long as it is asked
-   at each drawing: one read only as its card turns over would come a frame or
-   two late. *)
-let keep_cards ~(size : Drawing.size) ~(skin : Skin.t) ~(deck : Deck.t) ~height
-    =
-  let keep file = ignore (sharp ~size ~height file : Drawing.picture option) in
-  Option.iter keep skin.back;
-  List.iter (fun card -> keep (Deck.face deck card)) Card.deck
+(* The cover is laid in squares so many ems a side. *)
+let tile (size : Drawing.size) = Float.round (size.em *. 36.)
 
-(* The skin's cover, its seamless texture laid in squares so many ems a side
+(* Whether every picture of a table with cards so high is read. Asked at each
+   drawing, it has them read, the cover first, so that the table is not bare
+   until the cards are in, and then kept: one read only as its card is turned
+   up would come a frame or two late. *)
+let is_read ~(size : Drawing.size) ~(skin : Skin.t) ~(deck : Deck.t) ~height =
+  let read ~height file = Option.is_some (sharp ~size ~height file) in
+  Option.fold ~none:true ~some:(read ~height:(tile size)) skin.table
+  && List.map (read ~height)
+       (Option.to_list skin.back @ List.map (Deck.face deck) Card.deck)
+     |> List.for_all Fun.id
+
+(* A corner of the skin's table, for a frame of scripts/skins.sh's preview's
+   shape; the panel's colour for Plain, and while it is read. *)
+let preview ~(size : Drawing.size) ~(skin : Skin.t) (frame : Drawing.rect) :
+    _ Drawing.t list =
+  match
+    Option.bind skin.preview (sharp ~size ~height:(frame.bottom -. frame.top))
+  with
+  | Some picture -> [ whole picture frame ]
+  | None -> [ Drawing.fill Panel (Drawing.rounded ~radius:0. frame) ]
+
+(* The skin's cover, its seamless texture laid in squares
    from the frame's corner, cut at its edges; the panel's colour for Plain,
    and while it is read. [within] covers that part of it alone. *)
-let tile = 36.
-
 let table ~(size : Drawing.size) ~(skin : Skin.t) ?within (frame : Drawing.rect)
     : _ Drawing.t list =
   let shown : Drawing.rect = Option.value within ~default:frame in
-  let side = Float.round (size.em *. tile) in
+  let side = tile size in
   let plain = [ Drawing.fill Panel (Drawing.rounded ~radius:0. shown) ] in
   match Option.bind skin.table (sharp ~size ~height:side) with
   | None -> plain

@@ -8,24 +8,18 @@ type t = {
   aspect : float;  (** A card's height to its width. *)
 }
 
+let made folder (name, files, aspect) =
+  { name; folder = Filename.concat folder files; aspect }
+
+let english = ("English", "english", 1.5)
+
 let all ~folder =
-  List.map
-    (fun (name, files, aspect) ->
-      { name; folder = Filename.concat folder files; aspect })
-    [
-      ("English", "english", 1.5);
-      ("Jumbo", "jumbo", 1.5);
-      ("Pixel", "pixel", 60. /. 42.);
-    ]
+  List.map (made folder)
+    [ english; ("Jumbo", "jumbo", 1.5); ("Pixel", "pixel", 60. /. 42.) ]
 
 let named ~folder name =
-  let all = all ~folder in
-  match List.find_opt (fun d -> String.equal d.name name) all with
-  | Some deck -> deck
-  | None -> (
-      match all with
-      | english :: _ -> english
-      | [] -> { name; folder; aspect = 1.5 })
+  Option.value ~default:(made folder english)
+    (List.find_opt (fun d -> String.equal d.name name) (all ~folder))
 
 let face deck (card : Game.Card.t) =
   Filename.concat deck.folder (Game.Card.to_string card ^ ".png")

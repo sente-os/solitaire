@@ -1,0 +1,779 @@
+(* Solitaire's window on a clock that stands still and with no sound, used as a
+   person would. Each test keeps the table it expects, which the window has to
+   show, card by card. *)
+
+open Guitype
+module Card = Game.Card
+module Deal = Game.Deal
+module Pile = Game.Pile
+module Table = Game.Table
+module Main_window = Solitaire_screens.Main_window
+module Deck = Solitaire_screens.Deck
+module Skin = Solitaire_screens.Skin
+
+type player = {
+  screen : Headless.t;
+  clock : Eio_mock.Clock.Mono.t;
+  next : int ref;  (** The number of the next new game. *)
+  listed : (string * string) list ref;  (** Each sound and its file. *)
+  heard : string list ref;  (** The sounds played, newest first. *)
+  is_open : bool -> unit;  (** Closes the window, or opens another. *)
+  mutable table : Table.t;  (** What lies on the table. *)
+}
+
+let klondike = Game.Klondike.rules One
+
+let number n =
+  match Deal.number n with
+  | Some number -> number
+  | None -> Alcotest.failf "no deal %d" n
+
+let dealt rules n = Table.drop_safely (Table.deal rules (number n))
+
+(* Lets all that moves come to rest. *)
+let rec rest p =
+  if Eio_mock.Clock.Mono.try_advance p.clock then (
+    (match Mtime.add_span (Eio.Time.Mono.now p.clock) Mtime.Span.(3 * s) with
+    | Some later -> Eio_mock.Clock.Mono.set_time p.clock later
+    | None -> Alcotest.fail "the clock is at its end");
+    Headless.settle p.screen;
+    rest p)
+
+(* [kept] is what was chosen before, by the setting's name. *)
+let play ?(kept = []) ~deal f =
+  Eio_main.run @@ fun _env ->
+  let clock = Eio_mock.Clock.Mono.make () in
+  let next = ref deal and listed = ref [] and heard = ref [] in
+  let computer : Main_window.computer =
+    {
+      clock :> Eio.Time.Mono.ty Eio.Resource.t;
+      random =
+        (fun count ->
+          Alcotest.(check int) "one of FreeCell's first million" 1_000_000 count;
+          !next - 1);
+      sound =
+        (fun name ~file ->
+          listed := (name, file) :: !listed;
+          fun () -> heard := name :: !heard);
+      warn = Alcotest.fail;
+      decks = "decks";
+      skins = "skins";
+      sounds = "sounds";
+    }
+  in
+  let is_open, set_open = Reactive.create_signal true in
+  Headless.run
+    (fun () ->
+      List.iter
+        (fun (name, value) ->
+          let _, keep = Setting.text name ~default:"" in
+          match keep value with
+          | Ok () -> ()
+          | Error e -> Alcotest.fail (Setting.error_to_string e))
+        kept;
+      Window.while_ is_open (fun () -> Main_window.make computer))
+    (fun screen ->
+      let p =
+        {
+          screen;
+          clock;
+          next;
+          listed;
+          heard;
+          is_open = Reactive.set set_open;
+          table = dealt klondike deal;
+        }
+      in
+      rest p;
+      f p)
+
+let test ?kept ?(deal = 1) name f =
+  Alcotest.test_case name `Quick (fun () -> play ?kept ~deal f)
+
+let has p text =
+  let screen = Headless.screen p.screen in
+  let long = String.length text in
+  let rec at i =
+    i + long <= String.length screen
+    && (String.equal (String.sub screen i long) text || at (i + 1))
+  in
+  at 0
+
+let shows p text =
+  if not (has p text) then
+    Alcotest.failf "%S is not in:\n%s" text (Headless.screen p.screen)
+
+let hides p text =
+  if has p text then
+    Alcotest.failf "%S is in:\n%s" text (Headless.screen p.screen)
+
+(* The pictures drawn, in their order, the table's own aside. *)
+let pictures p =
+  Headless.screen p.screen |> String.split_on_char '\n'
+  |> List.filter_map (fun line ->
+      match String.split_on_char ' ' (String.trim line) with
+      | [ "-"; file ]
+        when String.ends_with ~suffix:".png" file
+             || String.ends_with ~suffix:".jpg" file ->
+          Some file
+      | _ -> None)
+  |> List.filter (fun file ->
+      not (String.equal (Filename.basename file) "table.jpg"))
+
+let lay ?(deck = Deck.named ~folder:"decks" "English") p =
+  Layout.make ~aspect:deck.aspect p.table ~width:400. ~height:200. ~gap:8.
+
+let cards_of ?(deck = Deck.named ~folder:"decks" "English") ?(skin = "baize") p
+    =
+  List.map
+    (fun (c : Layout.card) ->
+      match c.placed.face with
+      | Up -> Deck.face deck c.placed.card
+      | Down -> Printf.sprintf "skins/%s/back.png" skin)
+    (lay ~deck p).cards
+
+let lies ?deck ?skin p what =
+  Alcotest.(check (list string)) what (cards_of ?deck ?skin p) (pictures p)
+
+(* What was heard since this was last asked. *)
+let heard p what expected =
+  Alcotest.(check (list string))
+    what
+    (List.map (fun name -> "Solitaire: " ^ name) expected)
+    (List.rev !(p.heard));
+  p.heard := []
+
+let press p = Headless.press p.screen
+
+let point p what (at : Layout.point) =
+  Headless.point_at p.screen what ~x:at.x ~y:at.y
+
+(* Where a pile's card shows, under so many, or its place if it has none. *)
+let where ?(above = 0) p pile : Layout.point =
+  let l = lay p in
+  let card (c : Layout.card) = Pile.equal c.pile pile && c.above = above in
+  let rect =
+    match List.find_opt card l.cards with
+    | Some c -> c.rect
+    | None -> (
+        match List.find_opt (fun (q, _) -> Pile.equal q pile) l.piles with
+        | Some (_, place) -> place
+        | None -> Alcotest.failf "no %s" (Pile.to_string pile))
+  in
+  { x = (rect.left +. rect.right) /. 2.; y = rect.top +. 3. }
+
+let click_at p at =
+  point p Pressed at;
+  point p Released at
+
+let click p pile = click_at p (where p pile)
+
+let press_twice_at p at =
+  click_at p at;
+  point p Double_pressed at;
+  point p Released at
+
+let press_twice p pile = press_twice_at p (where p pile)
+
+let drop p at =
+  point p Dragged at;
+  point p Released at
+
+let drag ?(cards = 1) p from onto =
+  point p Pressed (where ~above:(cards - 1) p from);
+  drop p (where p onto)
+
+(* What the rules make of the move, and the cards no card left needs. *)
+let moves p move =
+  match Table.play p.table move with
+  | Ok table -> p.table <- Table.drop_safely table
+  | Error e -> Alcotest.fail (Table.error_to_string e)
+
+let t i = Pile.Tableau i
+
+let deals =
+  test "a game opens on a deal, with nothing to undo" (fun p ->
+      shows p {|window "Klondike, deal 1"|};
+      lies p "the cards as they are dealt";
+      shows p {|item "Undo" disabled|};
+      shows p {|item "Redo" disabled|};
+      heard p "dealt, and the ace of hearts put up"
+        [ "cards dealt"; "card to a foundation" ])
+
+let deals_as_freecell =
+  test "FreeCell's first deal is everyone's"
+    ~kept:[ ("Game", "FreeCell") ]
+    (fun p ->
+      shows p {|window "FreeCell, deal 1"|};
+      p.table <- Table.deal Game.Freecell.rules (number 1);
+      lies p "no card goes up";
+      Alcotest.(check (list string))
+        "its first column"
+        [ "JD"; "KD"; "2S"; "4C"; "3S"; "6D"; "6S" ]
+        (List.filteri (fun i _ -> i < 7) (pictures p)
+        |> List.map (fun file ->
+            Filename.remove_extension (Filename.basename file))))
+
+let drags =
+  test "a card is dragged where it goes" (fun p ->
+      heard p "dealt" [ "cards dealt"; "card to a foundation" ];
+      let before = cards_of p in
+      point p Pressed (where p (t 0));
+      point p Dragged { x = 200.; y = 190. };
+      Alcotest.(check (option string))
+        "in hand, over the rest" (Some "decks/english/JD.png")
+        (List.nth_opt (List.rev (pictures p)) 0);
+      Alcotest.(check int)
+        "and drawn once" (List.length before)
+        (List.length (pictures p));
+      drop p (where p (t 2));
+      moves p (Move { from = t 0; cards = 1; onto = t 2 });
+      rest p;
+      lies p "the jack on the queen";
+      heard p "placed" [ "card placed" ];
+      drag ~cards:2 p (t 2) (t 4);
+      rest p;
+      lies p "a queen on a queen goes back, and its jack";
+      drag p (t 1) (t 0);
+      rest p;
+      lies p "and a five on an empty column";
+      heard p "in silence" [];
+      hides p {|item "Undo" disabled|};
+      press p "Undo";
+      rest p;
+      shows p {|item "Undo" disabled|})
+
+let slips =
+  test "a press that slips moves nothing" (fun p ->
+      let at = where p (t 0) in
+      point p Pressed at;
+      drop p { at with x = at.x +. 3. };
+      rest p;
+      lies p "where it lay";
+      click_at p { x = 399.; y = 199. };
+      lies p "nor does one on the bare table";
+      shows p {|item "Undo" disabled|})
+
+let sends =
+  test "a card pressed twice goes where it fits" (fun p ->
+      press_twice p (t 0);
+      moves p (Move { from = t 0; cards = 1; onto = t 2 });
+      rest p;
+      lies p "the jack on the queen";
+      let before = cards_of p in
+      press_twice p (t 1);
+      rest p;
+      Alcotest.(check (list string))
+        "one that fits nowhere stays" before (pictures p))
+
+let draws =
+  test "the stock is drawn, and turned over again" (fun p ->
+      heard p "dealt" [ "cards dealt"; "card to a foundation" ];
+      click p Stock;
+      moves p Draw;
+      rest p;
+      lies p "a card on the waste";
+      heard p "drawn" [ "card drawn" ];
+      press_twice p Stock;
+      moves p Draw;
+      moves p Draw;
+      rest p;
+      lies p "two quick clicks, two cards";
+      while not (List.is_empty (Table.cards p.table Stock)) do
+        click p Stock;
+        moves p Draw;
+        rest p
+      done;
+      lies p "all of it drawn";
+      click p Stock;
+      moves p Draw;
+      rest p;
+      lies p "and turned over";
+      Alcotest.(check bool)
+        "the waste is empty" true
+        (List.is_empty (Table.cards p.table Waste)))
+
+let undoes =
+  test "moves are undone and redone" (fun p ->
+      let first = p.table in
+      click p Stock;
+      moves p Draw;
+      let second = p.table in
+      press_twice p (t 0);
+      moves p (Move { from = t 0; cards = 1; onto = t 2 });
+      let third = p.table in
+      let after item table what =
+        press p item;
+        p.table <- table;
+        rest p;
+        lies p what
+      in
+      after "Undo" second "the last move taken back";
+      after "Undo" first "and the one before";
+      shows p {|item "Undo" disabled|};
+      after "Redo" second "made again";
+      after "Redo" third "both";
+      shows p {|item "Redo" disabled|};
+      after "Undo" second "once more back";
+      hides p {|item "Redo" disabled|};
+      click p Stock;
+      moves p Draw;
+      rest p;
+      lies p "another move";
+      shows p {|item "Redo" disabled|})
+
+let undoes_in_hand =
+  test "undoing lets go of the card in hand" (fun p ->
+      click p Stock;
+      rest p;
+      point p Pressed (where p (t 0));
+      point p Dragged { x = 200.; y = 190. };
+      press p "Undo";
+      rest p;
+      lies p "the table before";
+      drop p (where p (t 2));
+      rest p;
+      lies p "and nothing is dropped")
+
+let deals_again =
+  test "another game is dealt in the middle of one" (fun p ->
+      click p Stock;
+      p.next := 40;
+      press p "New game";
+      rest p;
+      p.table <- dealt klondike 40;
+      shows p {|window "Klondike, deal 40"|};
+      lies p "the new deal, at once";
+      shows p {|item "Undo" disabled|};
+      click p Stock;
+      rest p;
+      p.next := 7;
+      press p "Restart deal";
+      rest p;
+      shows p {|window "Klondike, deal 40"|};
+      lies p "the same deal from its start";
+      shows p {|item "Undo" disabled|})
+
+(* The move a patient beginner makes: up to a foundation, then one that turns
+   a card over, then the waste's card onto a column, and else the stock. *)
+let next_move table =
+  let goes from cards suits =
+    if cards = 0 then None
+    else
+      match Table.destination table ~from ~cards with
+      | Some onto when suits onto -> Some (from, cards, onto)
+      | Some _ | None -> None
+  in
+  let columns = List.init 7 t in
+  let to_foundation : Pile.t -> bool = function
+    | Foundation _ -> true
+    | Stock | Waste | Cell _ | Spot _ | Tableau _ -> false
+  in
+  let up = List.find_map (fun from -> goes from 1 to_foundation) in
+  let turns from =
+    let cards = Table.cards table from in
+    let run =
+      List.filter
+        (fun (c : Table.placed) ->
+          match c.face with Up -> true | Down -> false)
+        cards
+    in
+    goes from (List.length run) (fun onto ->
+        (not (to_foundation onto)) && List.length cards > List.length run)
+  in
+  match up (Pile.Waste :: columns) with
+  | Some move -> Some move
+  | None -> (
+      match List.find_map turns columns with
+      | Some move -> Some move
+      | None -> goes Waste 1 (fun onto -> not (to_foundation onto)))
+
+(* Plays the deal on until it is won, the last move an hour, two minutes and
+   five seconds after it was dealt at [began], and says in how many moves. *)
+let win ?(began = Mtime.min_stamp) p =
+  let rec go count =
+    let before = p.table in
+    let press =
+      match next_move before with
+      | Some (from, cards, onto) ->
+          let at = where ~above:(cards - 1) p from in
+          moves p (Move { from; cards; onto });
+          fun () -> press_twice_at p at
+      | None ->
+          let at = where p Stock in
+          moves p Draw;
+          fun () -> click_at p at
+    in
+    if Table.won p.table then (
+      Option.iter
+        (Eio_mock.Clock.Mono.set_time p.clock)
+        (Mtime.add_span began Mtime.Span.(3725 * s));
+      p.heard := [];
+      press ();
+      count + 1)
+    else (
+      press ();
+      rest p;
+      lies p (Printf.sprintf "after move %d" (count + 1));
+      if count > 100 then Alcotest.fail "the game is never won";
+      go (count + 1))
+  in
+  go 0
+
+let wins =
+  test "a game won is told, and another dealt from it" (fun p ->
+      p.next := 253;
+      let began = Eio.Time.Mono.now p.clock in
+      press p "New game";
+      rest p;
+      p.table <- dealt klondike 253;
+      let count = win ~began p in
+      hides p "You won!";
+      rest p;
+      shows p "You won!";
+      let took = Printf.sprintf "62:05  •  %d moves" count in
+      shows p took;
+      shows p {|button "New game"|};
+      let aces =
+        List.filter
+          (fun file -> String.starts_with ~prefix:"decks/english/fan-" file)
+          (pictures p)
+      in
+      Alcotest.(check (list string))
+        "the four aces, fanned"
+        (List.init 4 (fun i ->
+             Printf.sprintf "decks/english/fan-%d.png" (i + 1)))
+        aces;
+      Alcotest.(check (list string))
+        "the win is heard, then the aces laid"
+        ("Solitaire: game won"
+        :: List.init 4 (fun _ -> "Solitaire: card placed"))
+        (List.rev (List.take 5 !(p.heard)));
+      drag p (Foundation 0) (t 0);
+      rest p;
+      shows p took;
+      p.next := 40;
+      press p "New game";
+      rest p;
+      p.table <- dealt klondike 40;
+      hides p "You won!";
+      hides p {|button "New game"|};
+      shows p {|window "Klondike, deal 40"|};
+      lies p "a table with no trail on it")
+
+let wins_undone =
+  test "a won game's last move is undone" ~deal:253 (fun p ->
+      ignore (win p : int);
+      (* While the cards bounce. *)
+      Eio_mock.Clock.Mono.advance p.clock;
+      Headless.settle p.screen;
+      press p "Undo";
+      rest p;
+      hides p "You won!";
+      hides p {|button "New game"|};
+      press p "Redo";
+      rest p;
+      shows p "You won!";
+      shows p "62:05")
+
+let chooses_games =
+  test "another game is chosen" (fun p ->
+      List.iteri
+        (fun i (name, rules) ->
+          p.next := 10 + i;
+          press p name;
+          rest p;
+          p.table <- dealt rules (10 + i);
+          shows p (Printf.sprintf {|window "%s, deal %d"|} name (10 + i));
+          lies p name;
+          p.next := 99;
+          press p name;
+          rest p;
+          lies p "the game played is not dealt again")
+        [
+          ("Spider", Game.Spider.rules One);
+          ("FreeCell", Game.Freecell.rules);
+          ("Pyramid", Game.Pyramid.rules);
+          ("TriPeaks", Game.Tripeaks.rules);
+          ("Klondike", klondike);
+        ])
+
+let chooses_rules =
+  test "Klondike draws three, and Spider has more suits" (fun p ->
+      shows p {|submenu "Suits" disabled|};
+      press p "Draw three";
+      p.table <- dealt (Game.Klondike.rules Three) 1;
+      rest p;
+      shows p {|window "Klondike, deal 1"|};
+      click p Stock;
+      moves p Draw;
+      rest p;
+      lies p "three cards drawn";
+      p.next := 12;
+      press p "Spider";
+      shows p {|item "Draw three" disabled|};
+      hides p {|submenu "Suits" disabled|};
+      shows p "> One";
+      Headless.select p.screen "Four";
+      rest p;
+      p.table <- dealt (Game.Spider.rules Four) 12;
+      shows p {|window "Spider, deal 12"|};
+      shows p "> Four";
+      lies p "the same deal in four suits")
+
+let spider = [ ("Game", "Spider") ]
+
+let deals_rows =
+  test "Spider deals a row, but not onto an empty column" ~kept:spider ~deal:12
+    (fun p ->
+      p.table <- dealt (Game.Spider.rules One) 12;
+      click p Stock;
+      moves p Draw;
+      rest p;
+      lies p "a card on every column";
+      press p "Undo";
+      rest p;
+      p.table <- dealt (Game.Spider.rules One) 12;
+      List.iter
+        (fun onto ->
+          press_twice p (t 6);
+          moves p (Move { from = t 6; cards = 1; onto = t onto });
+          rest p)
+        [ 0; 1; 0; 1; 9 ];
+      lies p "a column cleared";
+      click p Stock;
+      rest p;
+      shows p
+        {|alert "Every column needs a card before a new row is dealt." of "Spider, deal 12"|};
+      press p "OK";
+      hides p "alert";
+      lies p "nothing dealt")
+
+let uses_cells =
+  test "a card waits in a free cell"
+    ~kept:[ ("Game", "FreeCell") ]
+    (fun p ->
+      p.table <- dealt Game.Freecell.rules 1;
+      drag p (t 0) (Cell 2);
+      moves p (Move { from = t 0; cards = 1; onto = Cell 2 });
+      rest p;
+      lies p "in the cell it was dropped on";
+      drag p (t 1) (Cell 2);
+      rest p;
+      lies p "which holds one";
+      press_twice p (t 1);
+      moves p (Move { from = t 1; cards = 1; onto = Cell 0 });
+      rest p;
+      lies p "pressed twice, in the first one free")
+
+let pairs =
+  test "Pyramid's cards go in pairs, a king alone"
+    ~kept:[ ("Game", "Pyramid") ]
+    ~deal:2
+    (fun p ->
+      p.table <- dealt Game.Pyramid.rules 2;
+      let four = Pile.Spot 21
+      and five = Pile.Spot 22
+      and nine = Pile.Spot 25
+      and king = Pile.Spot 26 in
+      List.iter (click p) [ four; five; nine; nine; four ];
+      rest p;
+      lies p "no pair, and a card clicked twice is let go";
+      click p nine;
+      moves p (Move { from = four; cards = 1; onto = nine });
+      rest p;
+      lies p "a four and a nine";
+      let at = where p king in
+      point p Pressed at;
+      drop p { at with x = at.x +. 3. };
+      moves p (Move { from = king; cards = 1; onto = Foundation 0 });
+      rest p;
+      lies p "a king, though the pointer slipped")
+
+let takes_peaks =
+  test "TriPeaks is won a card at a time"
+    ~kept:[ ("Game", "TriPeaks") ]
+    ~deal:2137
+    (fun p ->
+      p.table <- dealt Game.Tripeaks.rules 2137;
+      let rec go left =
+        if not (Table.won p.table) then (
+          if left = 0 then Alcotest.fail "the game is never won";
+          let takes i =
+            Table.takes p.table ~from:(Spot i) ~cards:1 ~onto:Waste
+          in
+          let pile, (move : Table.move) =
+            match List.find_opt takes (List.init 28 Fun.id) with
+            | Some i ->
+                (Pile.Spot i, Move { from = Spot i; cards = 1; onto = Waste })
+            | None -> (Pile.Stock, Draw)
+          in
+          lies p (Printf.sprintf "%d moves left" left);
+          click p pile;
+          moves p move;
+          rest p;
+          go (left - 1))
+      in
+      go 34;
+      shows p "You won!";
+      shows p "34 moves")
+
+let keeps =
+  test "what was chosen is kept, and a new deal opened" (fun p ->
+      press p "Draw three";
+      press p "Sounds";
+      press p "Looks…";
+      press p "Oak";
+      press p "Pixel";
+      let reopens () =
+        p.is_open false;
+        Headless.settle p.screen;
+        Alcotest.(check string) "closed" "" (Headless.screen p.screen);
+        p.is_open true;
+        Headless.settle p.screen;
+        rest p
+      in
+      let deck = Deck.named ~folder:"decks" "Pixel" in
+      p.next := 40;
+      p.heard := [];
+      reopens ();
+      p.table <- dealt (Game.Klondike.rules Three) 40;
+      shows p {|window "Klondike, deal 40"|};
+      lies p ~deck ~skin:"oak" "Klondike, three at a time, in the same look";
+      click p Stock;
+      rest p;
+      heard p "still silent" [];
+      press p "Spider";
+      Headless.select p.screen "Two";
+      p.next := 41;
+      reopens ();
+      p.table <- dealt (Game.Spider.rules Two) 41;
+      shows p {|window "Spider, deal 41"|};
+      lies p ~deck ~skin:"oak" "Spider, in two suits")
+
+let damaged =
+  test "choices that cannot be read are the first ones"
+    ~kept:
+      [
+        ("Game", "Patience");
+        ("Spider suits", "\x00nine");
+        ("Skin", "");
+        ("Cards", "jumbo ");
+      ]
+    (fun p ->
+      shows p {|window "Klondike, deal 1"|};
+      lies p "in English cards on baize";
+      press p "Spider";
+      rest p;
+      p.table <- dealt (Game.Spider.rules One) 1;
+      lies p "in one suit")
+
+let looks =
+  test "the cards and the table are chosen by their pictures" (fun p ->
+      press p "Looks…";
+      List.iter (shows p) [ {|window "Looks"|}; "Tables"; "Cards" ];
+      hides p "skins/oak/table.jpg";
+      press p "Oak";
+      shows p "skins/oak/table.jpg";
+      hides p "skins/baize/table.jpg";
+      press p "Jumbo";
+      Headless.close p.screen "Looks";
+      hides p {|window "Looks"|};
+      let deck = Deck.named ~folder:"decks" "Jumbo" in
+      lies p ~deck ~skin:"oak" "worn at once, the game as it was";
+      shows p {|item "Undo" disabled|};
+      press p "Looks…";
+      press p "Plain";
+      press p "English";
+      Headless.close p.screen "Looks";
+      Alcotest.(check (list string))
+        "no picture but the faces'"
+        (List.filter
+           (fun file -> String.starts_with ~prefix:"decks/" file)
+           (cards_of p))
+        (pictures p);
+      hides p "skins/")
+
+let silences =
+  test "the sounds are silenced, and heard again" (fun p ->
+      p.heard := [];
+      press p "Sounds";
+      click p Stock;
+      rest p;
+      heard p "silent" [];
+      press p "Sounds";
+      click p Stock;
+      rest p;
+      heard p "heard, and the ace drawn put up"
+        [ "card drawn"; "card to a foundation" ])
+
+let has_its_files =
+  test "every picture and sound named is there" (fun p ->
+      let is_there file =
+        Alcotest.(check bool)
+          file true
+          (Sys.file_exists (Filename.concat ".." file))
+      in
+      List.iter
+        (fun deck ->
+          List.iter (fun card -> is_there (Deck.face deck card)) Card.deck;
+          List.iter (fun n -> is_there (Deck.ace_in_fan deck n)) [ 1; 2; 3; 4 ])
+        (Deck.all ~folder:"decks");
+      List.iter
+        (fun (skin : Skin.t) ->
+          List.iter (Option.iter is_there)
+            [ skin.table; skin.preview; skin.back ])
+        (Skin.all ~folder:"skins");
+      Alcotest.(check int) "a sound for each event" 5 (List.length !(p.listed));
+      List.iter (fun (_, file) -> is_there file) !(p.listed))
+
+let says_once =
+  test "a double click on the stock says once why no row is dealt"
+    ~kept:[ ("Game", "Spider") ]
+    ~deal:12
+    (fun p ->
+      p.table <- dealt (Game.Spider.rules One) 12;
+      (* Till the seventh column is empty. *)
+      List.iter
+        (fun onto ->
+          press_twice p (t 6);
+          moves p (Move { from = t 6; cards = 1; onto = t onto });
+          rest p)
+        [ 0; 1; 0; 1; 9 ];
+      press_twice p Stock;
+      rest p;
+      let alerts () =
+        List.length
+          (List.filter
+             (fun line -> String.starts_with ~prefix:"alert" (String.trim line))
+             (String.split_on_char '\n' (Headless.screen p.screen)))
+      in
+      Alcotest.(check int) "alerts" 1 (alerts ());
+      Headless.press p.screen "OK";
+      press_twice p Stock;
+      Alcotest.(check int) "and again when asked again" 1 (alerts ()))
+
+let marks_what_is_played =
+  test "Suits marks what is played when the kept one cannot be read"
+    ~kept:[ ("Game", "Spider"); ("Spider suits", "nine") ]
+    (fun p -> shows p "> One")
+
+let () =
+  Alcotest.run "screens"
+    [
+      ("dealing", [ deals; deals_as_freecell; deals_again ]);
+      ("moving", [ drags; slips; sends; draws; undoes; undoes_in_hand ]);
+      ("winning", [ wins; wins_undone ]);
+      ( "the games",
+        [
+          chooses_games;
+          chooses_rules;
+          deals_rows;
+          says_once;
+          uses_cells;
+          pairs;
+          takes_peaks;
+        ] );
+      ("what is kept", [ keeps; damaged; marks_what_is_played ]);
+      ("looks and sounds", [ looks; silences; has_its_files ]);
+    ]

@@ -45,6 +45,105 @@ let piles_in_rows () =
     "a card's shape" 1.5
     (l.card_height /. l.card_width)
 
+let cells_and_foundations_over_the_columns () =
+  let l = lay (Table.arrange Game.Freecell.rules []) in
+  let left p = (place l p).left in
+  Alcotest.(check (list (float 0.01)))
+    "four cells, then four foundations"
+    (List.init 8 (fun i -> left (Tableau i)))
+    (List.init 4 (fun i -> left (Cell i))
+    @ List.init 4 (fun i -> left (Foundation i)));
+  Alcotest.(check bool)
+    "within the width" true
+    ((place l (Tableau 7)).right <= 800.)
+
+(* In a window as tall, and half as wide again. *)
+let ten_columns_are_as_large_as_seven () =
+  let card rules ~width =
+    (Layout.make (Table.arrange rules []) ~width ~height:552. ~gap:10.)
+      .card_width
+  in
+  let seven = card klondike ~width:768. in
+  List.iter
+    (fun rules ->
+      Alcotest.(check bool)
+        "as large" true
+        (card rules ~width:1092. >= seven -. 1.))
+    [ Game.Spider.rules One; Game.Tripeaks.rules; klondike ]
+
+let deal_one =
+  match Game.Deal.number 1 with
+  | Some n -> n
+  | None -> invalid_arg "deal 1 is a deal"
+
+let inside (l : Layout.t) ~width ~height =
+  List.for_all
+    (fun (r : Layout.rect) ->
+      r.left >= 0. && r.top >= 0. && r.right <= width && r.bottom <= height)
+    (List.map snd l.piles @ List.map (fun (c : Layout.card) -> c.rect) l.cards)
+
+let every_deal_fits () =
+  List.iter
+    (fun (name, rules) ->
+      List.iter
+        (fun (width, height) ->
+          let l =
+            Layout.make (Table.deal rules deal_one) ~width ~height ~gap:10.
+          in
+          Alcotest.(check bool)
+            (Printf.sprintf "%s in %g by %g" name width height)
+            true (inside l ~width ~height))
+        [ (768., 552.); (480., 360.); (1600., 500.) ])
+    [
+      ("Klondike", klondike);
+      ("Spider", Game.Spider.rules One);
+      ("FreeCell", Game.Freecell.rules);
+      ("Pyramid", Game.Pyramid.rules);
+      ("TriPeaks", Game.Tripeaks.rules);
+    ]
+
+(* The stock, the waste and the pairs taken off lie clear of the spread. *)
+let spreads_are_clear () =
+  List.iter
+    (fun rules ->
+      let l = lay (Table.deal rules deal_one) in
+      let spots, others =
+        List.partition
+          (fun (pile, _) ->
+            match (pile : Pile.t) with
+            | Spot _ -> true
+            | Stock | Waste | Cell _ | Foundation _ | Tableau _ -> false)
+          l.piles
+      in
+      let apart (a : Layout.rect) (b : Layout.rect) =
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top
+        || b.bottom <= a.top
+      in
+      Alcotest.(check bool)
+        "apart" true
+        (List.for_all
+           (fun (_, a) -> List.for_all (fun (_, b) -> apart a b) spots)
+           others))
+    [ Game.Pyramid.rules; Game.Tripeaks.rules ]
+
+let a_taken_card_leaves_no_place () =
+  let l = lay (Table.arrange Game.Pyramid.rules [ (Spot 3, [ up "9D" ]) ]) in
+  Alcotest.(check (list string))
+    "one spot"
+    [ "stock"; "waste"; "foundation 0"; "spot 3" ]
+    (List.map (fun (pile, _) -> Pile.to_string pile) l.piles)
+
+let dealt_from_the_stock_or_above () =
+  let from rules =
+    let l = lay (Table.arrange rules []) in
+    (l, Layout.dealt_from l ~width:800.)
+  in
+  let l, stock = from klondike in
+  Alcotest.(check (float 0.01)) "the stock" (place l Stock).left stock.left;
+  let _, above = from Game.Freecell.rules in
+  Alcotest.(check (float 0.01)) "out of sight" 0. above.bottom;
+  Alcotest.(check (float 1.)) "in the middle" 400. (middle above).x
+
 let centred () =
   let l =
     Layout.make (Table.arrange klondike []) ~width:1600. ~height:600. ~gap:10.
@@ -102,10 +201,11 @@ let drops_where_it_overlaps_most () =
   let l = lay t in
   let over = Layout.offset (place l (Tableau 1)) ~x:20. ~y:30. in
   Alcotest.(check (option pile))
-    "its own column's neighbour" (Some (Tableau 1)) (Layout.target l over);
+    "its own column's neighbour" (Some (Tableau 1))
+    (Layout.target l ~takes:(Fun.const true) over);
   Alcotest.(check (option pile))
     "nowhere" None
-    (Layout.target l
+    (Layout.target l ~takes:(Fun.const true)
        { left = 2000.; top = 2000.; right = 2100.; bottom = 2140. })
 
 let lifted_cards_are_left_out () =
@@ -200,6 +300,16 @@ let () =
       ( "klondike",
         [
           Alcotest.test_case "piles in rows" `Quick piles_in_rows;
+          Alcotest.test_case "cells and foundations over the columns" `Quick
+            cells_and_foundations_over_the_columns;
+          Alcotest.test_case "every deal fits" `Quick every_deal_fits;
+          Alcotest.test_case "ten columns are as large as seven" `Quick
+            ten_columns_are_as_large_as_seven;
+          Alcotest.test_case "spreads are clear" `Quick spreads_are_clear;
+          Alcotest.test_case "a taken card leaves no place" `Quick
+            a_taken_card_leaves_no_place;
+          Alcotest.test_case "dealt from the stock or above" `Quick
+            dealt_from_the_stock_or_above;
           Alcotest.test_case "centred in a wide window" `Quick centred;
           Alcotest.test_case "a deck's shape" `Quick a_deck's_shape;
           Alcotest.test_case "the uppermost card" `Quick uppermost_card;

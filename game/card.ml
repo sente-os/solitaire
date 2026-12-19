@@ -16,7 +16,7 @@ type rank =
   | King
 
 type colour = Red | Black
-type t = { rank : rank; suit : suit }
+type t = { rank : rank; suit : suit; copy : int }
 
 let colour t =
   match t.suit with Diamonds | Hearts -> Red | Clubs | Spades -> Black
@@ -42,7 +42,8 @@ let suit_equal a b =
   | (Clubs | Diamonds | Hearts | Spades), _ -> false
 
 let equal a b =
-  rank_to_int a.rank = rank_to_int b.rank && suit_equal a.suit b.suit
+  rank_to_int a.rank = rank_to_int b.rank
+  && suit_equal a.suit b.suit && a.copy = b.copy
 
 let same_suit a b = suit_equal a.suit b.suit
 let follows a b = rank_to_int a = rank_to_int b + 1
@@ -52,12 +53,19 @@ let ranks =
     Ace; Two; Three; Four; Five; Six; Seven; Eight; Nine; Ten; Jack; Queen; King;
   ]
 
-let suits = [ Clubs; Diamonds; Hearts; Spades ]
-
-let deck =
+let of_suits suits =
+  let copies =
+    List.mapi
+      (fun i suit ->
+        let before = List.take i suits in
+        (suit, List.length (List.filter (suit_equal suit) before)))
+      suits
+  in
   List.concat_map
-    (fun rank -> List.map (fun suit -> { rank; suit }) suits)
+    (fun rank -> List.map (fun (suit, copy) -> { rank; suit; copy }) copies)
     ranks
+
+let deck = of_suits [ Clubs; Diamonds; Hearts; Spades ]
 
 let to_string t =
   let rank =
