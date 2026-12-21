@@ -796,6 +796,18 @@ let every_game =
     ("TriPeaks", tripeaks);
   ]
 
+let nothing_dealt_is_not_won () =
+  List.iter
+    (fun (name, rules) ->
+      Alcotest.(check bool) name false (Table.won (Table.arrange rules [])))
+    [
+      ("Klondike", klondike);
+      ("Spider", spider);
+      ("FreeCell", freecell);
+      ("Pyramid", pyramid);
+      ("TriPeaks", tripeaks);
+    ]
+
 (* Whatever is played, each card stays on the table, once; only a board's
    covered cards are face down; and what is offered can be played. *)
 let no_card_is_lost () =
@@ -925,7 +937,11 @@ let () =
           Alcotest.test_case "won when off" `Quick a_spread_is_won_when_off;
         ] );
       ( "every game",
-        [ Alcotest.test_case "no card is lost" `Quick no_card_is_lost ] );
+        [
+          Alcotest.test_case "no card is lost" `Quick no_card_is_lost;
+          Alcotest.test_case "not won before it is dealt" `Quick
+            nothing_dealt_is_not_won;
+        ] );
       ( "freecell",
         [
           Alcotest.test_case "the deal" `Quick freecell_deal;

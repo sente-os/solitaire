@@ -456,10 +456,12 @@ let won t =
         | Stock | Waste | Cell _ | Spot _ | Tableau _ -> false)
       = List.length t.rules.deck
   | Spread _ ->
+      (* Nor is a table won that has no cards, as before the first deal. *)
       lie (function
         | Spot _ -> true
         | Stock | Waste | Cell _ | Foundation _ | Tableau _ -> false)
       = 0
+      && lie (fun _ -> true) > 0
 
 let destination t ~from ~cards =
   (* On its own suit, where that is more than the build asks, so that they move

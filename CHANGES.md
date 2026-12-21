@@ -1,5 +1,15 @@
 # Changes
 
+## 0.2.1 (2026-12-21)
+
+A game opens without a flash of its cards or of a won game.
+
+### Fixed
+
+- Pyramid and TriPeaks no longer flash "You won!" as they open.
+- A game no longer flashes all its cards, laid out, before it deals them.
+- Text stands in the middle of its buttons and fields, whatever its font.
+
 ## 0.2.0 (2026-12-19)
 
 FreeCell, Spider, Pyramid and TriPeaks join Klondike.

@@ -332,7 +332,8 @@ let make { clock; random; sound; warn; decks; skins; sounds } =
     (List.rev steps, last)
   in
   (* A deal comes in from the stock, and what it turned up that no card needs
-     goes up after it. *)
+     goes up after it. The table changes as its motion begins: drawn between
+     the two, every card is seen where it is to go. *)
   let deal number =
     let table = Table.deal (rules ()) number in
     let ups, last = going_up table in
@@ -341,8 +342,8 @@ let make { clock; random; sound; warn; decks; skins; sounds } =
         began := Eio.Time.Mono.now clock;
         R.set set_history { past = []; now = last; next = [] };
         R.set set_picked None;
-        R.set set_drag None);
-    animate (Dealt table) ups
+        R.set set_drag None;
+        animate (Dealt table) ups)
   in
   (* Cards let go where they cannot lie go back. *)
   let go_back held =
