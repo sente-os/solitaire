@@ -34,7 +34,7 @@ let () =
     ~about:
       {
         name = "Solitaire";
-        version = "0.2.0";
+        version = Version.number;
         description =
           "Solitaire games. The cards are Dmitry Fomin's English pattern, \
            Snabisch's jumbo-index deck and Kenney's pixel deck; the tables are \
