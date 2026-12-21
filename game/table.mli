@@ -67,7 +67,8 @@ val takes : t -> from:Pile.t -> cards:int -> onto:Pile.t -> bool
 (** Whether that move can be played. *)
 
 val won : t -> bool
-(** Every card is on the foundations, or the spread is taken off. *)
+(** Every card is on the foundations, or the spread is taken off. A table with
+    no cards is not won. *)
 
 val destination : t -> from:Pile.t -> cards:int -> Pile.t option
 (** Where the top [cards] of [from] go when double-clicked: a foundation that
