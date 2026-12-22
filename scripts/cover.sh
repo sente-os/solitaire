@@ -1,11 +1,14 @@
 #!/bin/sh
-# The pictures of its page in Games, drawn by the Mac's Chrome from art/:
-#   page/cover.jpg       a court card with the title across its waist. Its king,
-#                        art/king-of-spades.svg, is the English deck's, CC0, from
-#                        Wikimedia Commons: "English pattern king of spades.svg"
-#   page/background.jpg  a deal on the baize, behind the page's head
-#   page/logo.png        the title in the cover's letters, over it
+# The pictures of its page in Games, drawn by the Mac's Chrome from art/ into
+# its folder of sente-os/packages' registry, given, where the store has them:
+#   cover.jpg       a court card with the title across its waist. Its king,
+#                   art/king-of-spades.svg, is the English deck's, CC0, from
+#                   Wikimedia Commons: "English pattern king of spades.svg"
+#   background.jpg  a deal on the baize, behind the page's head
+#   logo.png        the title in the cover's letters, over it
 set -eu
+[ $# -eq 1 ] || { echo "usage: $0 <packages>/registry/solitaire" >&2; exit 2; }
+out=$(cd "$1" && pwd)
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -19,13 +22,12 @@ draw() { # <name> <width> <height>
 }
 
 jpeg() { # <name>
-  sips -s format jpeg -s formatOptions 85 "$work/$1.png" --out "page/$1.jpg" > /dev/null
+  sips -s format jpeg -s formatOptions 85 "$work/$1.png" --out "$out/$1.jpg" > /dev/null
 }
 
-mkdir -p page
 draw cover 850 1200
 jpeg cover
 draw background 1920 620
 jpeg background
 draw logo 800 168
-mv "$work/logo.png" page/logo.png
+mv "$work/logo.png" "$out/logo.png"

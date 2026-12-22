@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+### New
+
+- Solitaire plays from Games with no repository enabled: what starts it comes
+  with its package.
+
 ## 0.2.2 (2026-12-21)
 
 About names the version that is installed.
