@@ -10,16 +10,12 @@ of cards and tables.
 [![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 ![For Haiku](https://img.shields.io/badge/for-Haiku-f2cb5c)
 
-<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/games/screenshot-4.png" width="820" alt="A game of Klondike in Solitaire"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/solitaire/screenshot-1.png" width="820" alt="A game of Klondike in Solitaire"></p>
 
 ## Features
 
-- **Klondike**: the stock turns one card or three.
-- **Spider**: two packs, in one suit, two or four.
-- **FreeCell**: four free cells, and the deals every FreeCell numbers alike.
-- **Pyramid**: cards taken off in pairs that make thirteen.
-- **TriPeaks**: three peaks, taken off a card up or down at a time.
-- **Numbered deals**: the same number is always the same deal.
+- **Five games**: Klondike, turning one card or three; Spider, in one suit, two or four; FreeCell; Pyramid; and TriPeaks.
+- **Numbered deals**: the same number is always the same deal, and FreeCell's are numbered as everyone's.
 - **Undo**: every move can be taken back.
 - **Help with the dull part**: a double-click sends a card where it goes, and cards no longer needed go up by themselves.
 - **Looks**: decks and tables to choose from.
