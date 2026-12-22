@@ -9,6 +9,11 @@ Solitaire plays from Games with no repository.
 - Solitaire plays from Games with no repository enabled: what starts it comes
   with its package.
 
+### Changed
+
+- The package names its repository on GitHub as its homepage first, which
+  HaikuDepot links to, and getsente.io second.
+
 ## 0.2.2 (2026-12-21)
 
 About names the version that is installed.
