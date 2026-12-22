@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=solitaire VERSION=0.2.2 REVISION=1
+NAME=solitaire VERSION=0.2.3 REVISION=1
 SUMMARY="A solitaire collection"
 DESCRIPTION="Klondike, Spider, FreeCell, Pyramid and TriPeaks, with numbered deals and unlimited undo. A \
 game of Games', which starts it."

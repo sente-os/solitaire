@@ -1,11 +1,18 @@
 # Changes
 
-## Unreleased
+## 0.2.3 (2026-12-22)
+
+Solitaire plays from Games with no repository.
 
 ### New
 
 - Solitaire plays from Games with no repository enabled: what starts it comes
   with its package.
+
+### Changed
+
+- The package names its repository on GitHub as its homepage first, which
+  HaikuDepot links to, and getsente.io second.
 
 ## 0.2.2 (2026-12-21)
 
