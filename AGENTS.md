@@ -30,13 +30,13 @@ decks/  each deck's faces, CC0: english/ Fomin's, fetched by scripts/cards.sh;
 skins/  each skin's table and card back, made by scripts/skins.sh from Poly
         Haven's textures, CC0, and art/back.svg
 art/    what the scripts draw from
-page/   what Games shows of it before it is installed: its details, and its
-        cover, background and logo, made by scripts/cover.sh
 sounds/ Kenney's card sounds, CC0, fetched by scripts/sounds.sh
-scripts/ what fetches and makes decks/, skins/, sounds/ and the page's
-        pictures, on the Mac
+scripts/ what fetches and makes decks/, skins/, sounds/, on the Mac, and
+        the cover, background and logo of its page in Games, which
+        sente-os/packages keeps in registry/solitaire/
 test/   tests
-package/ its Haiku package's recipe, which sente-os/packages builds
+package/ its Haiku package's recipe, which sente-os/packages builds, and
+        run.toml, which it installs, how Games starts it
 ```
 
 ## Rules
