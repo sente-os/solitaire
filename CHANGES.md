@@ -1,5 +1,14 @@
 # Changes
 
+## 0.2.4 (2026-12-23)
+
+Solitaire quits safely while its cards are still being read.
+
+### Fixed
+
+- Solitaire can be quit as it opens, while the pictures of its cards are still
+  being read. It could crash.
+
 ## 0.2.3 (2026-12-22)
 
 Solitaire plays from Games with no repository.
