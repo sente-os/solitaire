@@ -1,8 +1,12 @@
 # Changes
 
-## 0.2.4 (2026-12-23)
+## 0.2.4 (2026-12-24)
 
 Solitaire quits safely while its cards are still being read.
+
+### Changed
+
+- Its description in Bento and HaikuDepot is the one in its README.
 
 ### Fixed
 
